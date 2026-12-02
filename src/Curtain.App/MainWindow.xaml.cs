@@ -172,6 +172,7 @@ public sealed partial class MainWindow : Window
             RefreshScreenTargets,
             () => { if (_idleScope == AutoProtectionScope.AddedWindows)
                 _manager.ReapplyIdleForcedClosed(); });
+        StartScheduleTimer();
         DiagnosticsPageControl.Configure(_settings.DiagnosticsEnabled, _settings.IncludeRawEtw,
             (enabled, includeRawEtw) =>
             {
@@ -256,6 +257,7 @@ public sealed partial class MainWindow : Window
         _globalProtection?.RefreshLanguage();
         RefreshLocalizedOptionControls();
         UpdateWindowTitle();
+        RefreshScheduleRows();
         UpdateAppVersion();
         UpdateLocalizedScopeItems();
         _tray.RefreshLocalization();
@@ -284,6 +286,15 @@ public sealed partial class MainWindow : Window
         Localized.SetText(EmptyText, "EmptyWindows");
         Localized.SetText(SettingsTitleText, "SettingsTitle");
         Localized.SetText(GeneralTitleText, "GeneralTitle");
+        Localized.SetText(SaverTitleText, "ScreenSaverTitle");
+        Localized.SetText(SaverStyleText, "ScreenSaverStyle");
+        Localized.SetText(SaverNameLabel, "SaverProfileName");
+        Localized.SetAutomationName(SaverNameBox, "SaverProfileName");
+        Localized.SetAutomationName(SaverStyleCombo, "ScreenSaverStyle");
+        SetComboItemContent(SaverStyleCombo, "ScreenSaverBlur", "ScreenSaverClock");
+        Localized.SetText(ScheduleTitleText, "ScreenSaverSchedules");
+        Localized.SetText(ScheduleHintText, "ScreenSaverScheduleHint");
+        Localized.SetContent(AddScheduleButton, "ScreenSaverAdd");
         Localized.SetText(StartupLabelText, "StartupHeader");
         Localized.SetAutomationName(StartupSwitch, "StartupHeader");
         Localized.SetText(AutoUpdateLabelText, "AutoUpdateHeader");
@@ -333,6 +344,7 @@ public sealed partial class MainWindow : Window
         bool wasLoading = _loadingSettings;
         _loadingSettings = true;
         RefreshSelectedComboBox(LanguageCombo);
+        RefreshSelectedComboBox(SaverStyleCombo);
         RefreshSelectedComboBox(IdleMinutesCombo);
         _loadingSettings = wasLoading;
     }
@@ -457,6 +469,10 @@ public sealed partial class MainWindow : Window
             };
             ScreenPrivacyScopes.Items.Add(item);
         }
+        ScreenPrivacyScopes.Items.Add(new MenuFlyoutSeparator());
+        var startSaver = new MenuFlyoutItem { Text = LocalizationService.Get("ScreenSaverStart") };
+        startSaver.Click += (_, _) => { if (!_screenPrivacy.IsActive) StartManualScreen(useScreenSaver: true); };
+        ScreenPrivacyScopes.Items.Add(startSaver);
     }
 
     private void OnPickerPreviewChanged(LocalizationMessage message) =>
@@ -634,11 +650,16 @@ public sealed partial class MainWindow : Window
     private void ToggleManualScreen()
     {
         if (_screenPrivacy.IsActive) { ResumeScreen(); return; }
+        StartManualScreen(_settings.UseScreenSaver);
+    }
+
+    private void StartManualScreen(bool useScreenSaver)
+    {
         try
         {
             CancelRegionEditor();
             _picker.Cancel();
-            if (!_screenPrivacy.Enable(_settings.ManualScreenTarget)) OnNotice("ScopeDisplayUnavailable");
+            if (!_screenPrivacy.Enable(_settings.ManualScreenTarget, useScreenSaver)) OnNotice("ScopeDisplayUnavailable");
             UpdateScreenButtons();
         }
         catch (Exception ex)
@@ -670,7 +691,7 @@ public sealed partial class MainWindow : Window
                     _idleDisplayUnavailable = true;
                     return;
                 }
-                if (!_screenPrivacy.Enable(target, animate: false)) return;
+                if (!_screenPrivacy.Enable(target, _settings.UseScreenSaver, animate: false)) return;
             }
             else _manager.SetIdleForcedClosed(true, animate: false);
             _idleDisplayUnavailable = false;
@@ -1063,6 +1084,9 @@ public sealed partial class MainWindow : Window
         RefreshHotkeyKeycaps();
         LanguageCombo.SelectedValue = _settings.Language;
         PrivacyMouseCombo.SelectedIndex = (int)_settings.PrivacyMouseButton;
+        SaverStyleCombo.SelectedIndex = _settings.UseScreenSaver ? 1 : 0;
+        SaverNameBox.Text = _screenPrivacy.ScreenSaverName = _settings.ScreenSaverName ?? "";
+        RefreshScheduleRows();
     }
 
     private void ApplyHotkey()
@@ -1342,6 +1366,7 @@ public sealed partial class MainWindow : Window
         _autoUpdateTimer.Stop();
         _autoUpdateTimer.Tick -= OnAutoUpdateTimer;
         _idleMonitor.Dispose();
+        _scheduleTimer?.Stop();
         _privacyMouseHook?.Dispose();
         _privacyMouseHook = null;
         _privacyHotkey.Pressed -= OnPrivacyHotkey;

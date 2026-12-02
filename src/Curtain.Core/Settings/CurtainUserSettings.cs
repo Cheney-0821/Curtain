@@ -73,6 +73,9 @@ public sealed record CurtainUserSettings
     public GlobalHotkeySettings Hotkey { get; init; } = new();
     public AutoProtectionSettings AutoProtection { get; init; } = new();
     public ScreenProtectionTarget ManualScreenTarget { get; init; } = new();
+    public bool UseScreenSaver { get; init; }
+    public string ScreenSaverName { get; init; } = "";
+    public ScreenSaverSchedule[] ScreenSaverSchedules { get; init; } = [];
     public GlobalHotkeySettings PrivacyHotkey { get; init; } = new(true, HotkeyModifier.Control, 0x28);
     public PrivacyMouseButton PrivacyMouseButton { get; init; } = PrivacyMouseButton.Off;
     public string BlurPreset { get; init; } = OverlayBlurPreset.Standard;
@@ -188,6 +191,8 @@ public sealed class CurtainUserSettingsStore
         BlurPreset = OverlayBlurPreset.Normalize(settings.BlurPreset),
         Language = AppLanguage.Normalize(settings.Language),
         ManualScreenTarget = settings.ManualScreenTarget ?? new(),
+        ScreenSaverSchedules = settings.ScreenSaverSchedules?.Where(s => s is { IsValid: true })
+            .DistinctBy(s => s.Id).ToArray() ?? [],
         WindowProtection = WindowBlurScale.Normalize(settings.WindowProtection ?? new()),
         PrivacyMouseButton = Enum.IsDefined(settings.PrivacyMouseButton) ? settings.PrivacyMouseButton : PrivacyMouseButton.Off
     };

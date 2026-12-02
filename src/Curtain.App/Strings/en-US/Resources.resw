@@ -530,4 +530,88 @@
   <data name="ClearRegionCancel" xml:space="preserve"><value>Cancel editing</value></data>
   <data name="ClearRegionSaved" xml:space="preserve"><value>Clear areas saved for this window.</value></data>
   <data name="ClearRegionUnavailable" xml:space="preserve"><value>Open the target window before editing its clear areas.</value></data>
+  <data name="ScreenSaverTitle" xml:space="preserve">
+    <value>Screen saver</value>
+  </data>
+  <data name="ScreenSaverStyle" xml:space="preserve">
+    <value>Full-screen protection style</value>
+  </data>
+  <data name="ScreenSaverBlur" xml:space="preserve">
+    <value>Frosted glass</value>
+  </data>
+  <data name="ScreenSaverClock" xml:space="preserve">
+    <value>Clock and usage</value>
+  </data>
+  <data name="ScreenSaverFiveHours" xml:space="preserve"><value>5 hours used</value></data>
+  <data name="ScreenSaverSevenDays" xml:space="preserve"><value>7 days used</value></data>
+  <data name="ScreenSaverQuotaLoading" xml:space="preserve"><value>Checking quota…</value></data>
+  <data name="ScreenSaverQuotaReset" xml:space="preserve"><value>Resets {0}</value></data>
+  <data name="ScreenSaverNoReset" xml:space="preserve"><value>Reset time unavailable</value></data>
+  <data name="ScreenSaverDailyOutput" xml:space="preserve"><value>Today's output tokens</value></data>
+  <data name="ScreenSaverNoData" xml:space="preserve">
+    <value>No data</value>
+  </data>
+  <data name="ScreenSaverStart" xml:space="preserve">
+    <value>Show screen saver now</value>
+  </data>
+  <data name="ScreenSaverSchedules" xml:space="preserve">
+    <value>Scheduled screen savers</value>
+  </data>
+  <data name="ScreenSaverScheduleHint" xml:space="preserve">
+    <value>Start the screen saver on the selected displays at a local time while Curtain is running.</value>
+  </data>
+  <data name="ScreenSaverAdd" xml:space="preserve">
+    <value>Add schedule</value>
+  </data>
+  <data name="ScreenSaverEdit" xml:space="preserve">
+    <value>Edit</value>
+  </data>
+  <data name="ScreenSaverRemove" xml:space="preserve">
+    <value>Delete</value>
+  </data>
+  <data name="ScreenSaverName" xml:space="preserve">
+    <value>Schedule name</value>
+  </data>
+  <data name="ScreenSaverTime" xml:space="preserve">
+    <value>Start time</value>
+  </data>
+  <data name="ScreenSaverRepeat" xml:space="preserve">
+    <value>Repeat on</value>
+  </data>
+  <data name="ScreenSaverSave" xml:space="preserve">
+    <value>Save</value>
+  </data>
+  <data name="ScreenSaverCancel" xml:space="preserve">
+    <value>Cancel</value>
+  </data>
+  <data name="SaverProfileName" xml:space="preserve"><value>Screen saver display name (optional)</value></data>
+  <data name="SaverActivity" xml:space="preserve"><value>Codex token activity</value></data>
+  <data name="SaverViewActivity" xml:space="preserve"><value>Explore activity  ›</value></data>
+  <data name="SaverGrid" xml:space="preserve"><value>Grid</value></data>
+  <data name="SaverHoverDay" xml:space="preserve"><value>Hover over a day to see its date and token count.</value></data>
+  <data name="SaverCloseDetails" xml:space="preserve"><value>Close activity details</value></data>
+  <data name="SaverLifetime" xml:space="preserve"><value>Lifetime tokens</value></data>
+  <data name="SaverPeak" xml:space="preserve"><value>Peak daily tokens</value></data>
+  <data name="SaverLongestTask" xml:space="preserve"><value>Longest task</value></data>
+  <data name="SaverLongestStreak" xml:space="preserve"><value>Longest streak</value></data>
+  <data name="SaverCurrentStreak" xml:space="preserve"><value>Current streak</value></data>
+  <data name="SaverDuration" xml:space="preserve"><value>{0}h {1}m</value></data>
+  <data name="SaverDays" xml:space="preserve"><value>{0} days</value></data>
+  <data name="SaverLastWeeks" xml:space="preserve"><value>Last {0} weeks</value></data>
+  <data name="SaverWindowTotal" xml:space="preserve"><value>{0}-week total</value></data>
+  <data name="SaverBusiestDay" xml:space="preserve"><value>Busiest day</value></data>
+  <data name="SaverWeekdayRhythm" xml:space="preserve"><value>Weekday rhythm</value></data>
+  <data name="SaverDailyAverage" xml:space="preserve"><value>avg / day</value></data>
+  <data name="SaverBusiestWeekday" xml:space="preserve"><value>{0}s are the busiest</value></data>
+  <data name="SaverWeeklyTrend" xml:space="preserve"><value>Weekly tokens</value></data>
+  <data name="SaverWeeklyAverage" xml:space="preserve"><value>{0} / week avg</value></data>
+  <data name="SaverBestWeek" xml:space="preserve"><value>Best week {0}</value></data>
+  <data name="SaverLess" xml:space="preserve"><value>Less</value></data>
+  <data name="SaverMore" xml:space="preserve"><value>More</value></data>
+  <data name="SaverTokenActivity" xml:space="preserve"><value>Token activity</value></data>
+  <data name="SaverClaudeActivity" xml:space="preserve"><value>Claude Code token activity</value></data>
+  <data name="SaverLocalLifetime" xml:space="preserve"><value>Tokens on this PC</value></data>
+  <data name="SaverActiveDays" xml:space="preserve"><value>Active days</value></data>
+  <data name="SaverClaudeSource" xml:space="preserve"><value>Output tokens from Claude Code logs on this PC. Hover over a day for details.</value></data>
+  <data name="SaverClaudeScanning" xml:space="preserve"><value>Reading Claude Code logs on this PC…</value></data>
 </root>

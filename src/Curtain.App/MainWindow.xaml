@@ -237,6 +237,32 @@
                                     <ProgressBar x:Name="UpdateProgress" Minimum="0" Maximum="100" Height="4" Visibility="Collapsed" />
                                 </StackPanel>
                                 <StackPanel Spacing="4">
+                                    <TextBlock x:Name="SaverTitleText" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                    <controls:SettingsCard>
+                                        <controls:SettingsCard.Header>
+                                            <TextBlock x:Name="SaverStyleText" TextWrapping="Wrap" />
+                                        </controls:SettingsCard.Header>
+                                        <ComboBox x:Name="SaverStyleCombo" SelectionChanged="OnSaverStyleChanged">
+                                            <ComboBoxItem />
+                                            <ComboBoxItem />
+                                        </ComboBox>
+                                    </controls:SettingsCard>
+                                    <controls:SettingsCard>
+                                        <controls:SettingsCard.Header><TextBlock x:Name="SaverNameLabel" /></controls:SettingsCard.Header>
+                                        <TextBox x:Name="SaverNameBox" Width="180" MaxLength="32" LostFocus="OnSaverNameChanged" />
+                                    </controls:SettingsCard>
+                                    <controls:SettingsCard>
+                                        <controls:SettingsCard.Header>
+                                            <TextBlock x:Name="ScheduleTitleText" />
+                                        </controls:SettingsCard.Header>
+                                        <controls:SettingsCard.Description>
+                                            <TextBlock x:Name="ScheduleHintText" TextWrapping="Wrap" />
+                                        </controls:SettingsCard.Description>
+                                        <Button x:Name="AddScheduleButton" Click="OnAddSchedule" />
+                                    </controls:SettingsCard>
+                                    <StackPanel x:Name="ScheduleRows" Spacing="4" />
+                                </StackPanel>
+                                <StackPanel Spacing="4">
                                     <TextBlock x:Name="GeneralTitleText" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
                                     <controls:SettingsCard>
                                         <controls:SettingsCard.Header>

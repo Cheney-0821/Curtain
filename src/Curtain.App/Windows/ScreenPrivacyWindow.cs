@@ -13,31 +13,36 @@ namespace Curtain.App.Windows;
 internal sealed class ScreenPrivacyWindow
 {
     private const double RestoreHandleTop = 32;
-    private readonly CurtainWindow _gaussian;
+    private readonly CurtainWindow? _gaussian;
+    private readonly ScreenSaverWindow? _screenSaver;
     private readonly PinWindow _nativeControl;
     private readonly DispatcherQueueTimer _controlFadeTimer;
     private bool _disposed;
     private double _controlOpacity, _controlFrom, _controlTo, _controlDuration;
     private long _controlStarted;
 
-    internal nint Handle => _gaussian.Handle;
+    internal nint Handle => _screenSaver?.Handle ?? _gaussian!.Handle;
     internal nint ControlHandle => _nativeControl.Handle;
-    internal bool IsVisible => _gaussian.IsVisible;
+    internal bool IsVisible => NativeMethods.IsWindowVisible(Handle);
     internal double DisplayScale => Math.Max(96, NativeMethods.GetDpiForWindow(Handle)) / 96d;
     internal bool ControlPressed => _nativeControl.IsPressed;
     internal event Action? ResumeRequested;
     internal event Action<ScreenPrivacyWindow, bool>? VisibilityTransitionCompleted;
 
-    internal ScreenPrivacyWindow(DispatcherQueue dispatcher)
+    internal ScreenPrivacyWindow(DispatcherQueue dispatcher, bool useScreenSaver, string profileName)
     {
         try
         {
-            _gaussian = new CurtainWindow(dispatcher, 0, 0,
-                CurtainDiagnostics.NewOperationId(), Guid.NewGuid().ToString("N"), null);
-            _gaussian.SetTargetMaximized(true);
-            _gaussian.ConfigureWorkingProtection(new WindowProtectionSettings { BlurAmount = 20 });
-            _gaussian.VisibilityTransitionCompleted += OnVisibilityTransitionCompleted;
-            _gaussian.RenderFailed += OnRenderFailed;
+            if (useScreenSaver) _screenSaver = new ScreenSaverWindow(profileName);
+            else
+            {
+                _gaussian = new CurtainWindow(dispatcher, 0, 0,
+                    CurtainDiagnostics.NewOperationId(), Guid.NewGuid().ToString("N"), null);
+                _gaussian.SetTargetMaximized(true);
+                _gaussian.ConfigureWorkingProtection(new WindowProtectionSettings { BlurAmount = 20 });
+                _gaussian.VisibilityTransitionCompleted += OnVisibilityTransitionCompleted;
+                _gaussian.RenderFailed += OnRenderFailed;
+            }
             _nativeControl = new PinWindow(fullScreen: true);
             _nativeControl.ToggleRequested += OnResume;
             if (!NativeMethods.SetOverlayOwner(ControlHandle, Handle, out int errorCode))
@@ -51,6 +56,7 @@ internal sealed class ScreenPrivacyWindow
         catch
         {
             _nativeControl?.Close();
+            _screenSaver?.Close();
             _gaussian?.CloseOwnedWindow();
             throw;
         }
@@ -109,14 +115,20 @@ internal sealed class ScreenPrivacyWindow
     {
         if (_disposed) return;
         if (!visible) SetControlVisible(false, animate: false);
-        _gaussian.SetProtectedVisible(visible, animate, batchStart);
+        if (_screenSaver is null) _gaussian!.SetProtectedVisible(visible, animate, batchStart);
+        else
+        {
+            _screenSaver.SetVisible(visible);
+            OnVisibilityTransitionCompleted(visible);
+        }
     }
 
     internal void CancelAndHide()
     {
         if (_disposed) return;
         SetControlVisible(false, animate: false);
-        _gaussian.CancelAndHide();
+        _screenSaver?.SetVisible(false);
+        _gaussian?.CancelAndHide();
     }
 
     private void OnResume() => ResumeRequested?.Invoke();
@@ -129,7 +141,7 @@ internal sealed class ScreenPrivacyWindow
     {
         if (visible)
             CurtainDiagnostics.Write("fullscreen.backdrop.state", stage: "visible-backdrop",
-                reasonCode: "GaussianBackdrop", hwnd: Handle.ToInt64());
+                reasonCode: _screenSaver is null ? "GaussianBackdrop" : "ScreenSaver", hwnd: Handle.ToInt64());
         VisibilityTransitionCompleted?.Invoke(this, visible);
     }
 
@@ -146,10 +158,14 @@ internal sealed class ScreenPrivacyWindow
         _disposed = true;
         _controlFadeTimer.Tick -= OnControlFade;
         _nativeControl.ToggleRequested -= OnResume;
-        _gaussian.VisibilityTransitionCompleted -= OnVisibilityTransitionCompleted;
-        _gaussian.RenderFailed -= OnRenderFailed;
+        if (_gaussian is not null)
+        {
+            _gaussian.VisibilityTransitionCompleted -= OnVisibilityTransitionCompleted;
+            _gaussian.RenderFailed -= OnRenderFailed;
+        }
         _nativeControl.Close();
-        _gaussian.CloseOwnedWindow();
+        _screenSaver?.Close();
+        _gaussian?.CloseOwnedWindow();
     }
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]

@@ -12,6 +12,8 @@ internal sealed class ScreenPrivacyManager : IDisposable
 {
     private readonly Dictionary<nint, (ScreenRect Bounds, ScreenPrivacyWindow Window)> _overlays = new();
     private bool _enabled;
+    private bool _useScreenSaver;
+    private bool _refreshingDisplays;
     private bool _disposed;
     private ScreenProtectionTarget _target = new();
     private readonly DispatcherQueue _dispatcher;
@@ -22,6 +24,7 @@ internal sealed class ScreenPrivacyManager : IDisposable
     private readonly DispatcherQueueTimer _controlTimer;
     private long _visibleControlMonitor;
     internal bool IsActive => _enabled;
+    internal string ScreenSaverName { get; set; } = "";
     internal bool HasOverlays => _overlays.Count != 0;
     internal event Action? ResumeRequested;
 
@@ -34,12 +37,14 @@ internal sealed class ScreenPrivacyManager : IDisposable
         _controlTimer.Tick += UpdateRestoreControl;
     }
 
-    internal bool Enable(ScreenProtectionTarget target, bool animate = true)
+    internal bool Enable(ScreenProtectionTarget target, bool useScreenSaver, bool animate = true)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (_enabled) return true;
         var displays = PrivacyNative.Displays();
         if (!displays.Any(display => target.Includes(display.IsPrimary, display.DeviceId))) return false;
+        if (_useScreenSaver != useScreenSaver) ClearOverlays();
+        _useScreenSaver = useScreenSaver;
         _target = target;
         _operationId = CurtainDiagnostics.NewOperationId();
         CurtainDiagnostics.Write("fullscreen.enable.started", operationId: _operationId,
@@ -115,6 +120,15 @@ internal sealed class ScreenPrivacyManager : IDisposable
 
     private void RefreshDisplaysCore(IReadOnlyList<ScreenRect> connected, bool showNewImmediately)
     {
+        // Creating a WinUI Window can pump messages and re-enter the display poll.
+        if (_refreshingDisplays) return;
+        _refreshingDisplays = true;
+        try { UpdateDisplayWindows(connected, showNewImmediately); }
+        finally { _refreshingDisplays = false; }
+    }
+
+    private void UpdateDisplayWindows(IReadOnlyList<ScreenRect> connected, bool showNewImmediately)
+    {
         var displays = connected.Where(display => _target.Includes(display.IsPrimary, display.DeviceId)).ToArray();
         var valid = displays.Select(d => d.Monitor).ToHashSet();
         var created = new List<(nint Monitor, ScreenPrivacyWindow Window)>();
@@ -134,7 +148,7 @@ internal sealed class ScreenPrivacyManager : IDisposable
                     continue;
                 }
                 if (!_enabled) continue;
-                var window = new ScreenPrivacyWindow(_dispatcher);
+                var window = new ScreenPrivacyWindow(_dispatcher, _useScreenSaver, ScreenSaverName);
                 window.ResumeRequested += OnResume;
                 window.VisibilityTransitionCompleted += OnOverlayVisibilityTransitionCompleted;
                 try
@@ -261,7 +275,7 @@ internal sealed class ScreenPrivacyManager : IDisposable
         _zOrderGuard = null;
         _lastUnresolvedRaise.Clear();
         FullScreenZOrderDiagnostics.Reset();
-        if (animate)
+        if (animate && !_useScreenSaver)
         {
             long? batchStart = OverlayOpacityFade.CaptureBatchStart();
             foreach (var (bounds, window) in _overlays.Values)

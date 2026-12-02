@@ -50,6 +50,16 @@ A lightweight frosted-glass privacy shield for Windows. Cover one window, protec
   </tr>
 </table>
 
+## Clock screen saver and schedules
+
+Open the arrow beside **Protect entire screen** and choose **Show screen saver now**. The dashboard covers the selected displays with the local date and time. Each reported 5-hour or 7-day limit gets its own card with the used percentage, a progress bar and the reset time. Codex displays its recognized plan name. A Pro account that reports only a weekly limit shows **Codex · Pro** with its weekly usage. Reset times appear in local time when available. Use **Ctrl + Down** or the restore control in the upper quarter of the display to return.
+
+**Token activity** switches between Codex and Claude Code. Codex shows account statistics and 52 weeks of daily token activity. Claude Code has no usage history endpoint, so its view counts output tokens from Claude Code logs on this PC, with local totals, peak day, active days and streaks. Curtain keeps the daily totals locally, so counted days remain after Claude Code removes old logs. Hover over a day to read its count or open the detail pane for the last 26 weeks. The pane switches between a dot grid and 3D columns that rise week by week, and adds the busiest day, average tokens per weekday and weekly totals. You can add a name and initials at the top of the screen saver in the screen saver settings. [View the interaction preview](assets/screen-saver-activity.zh-CN.gif)
+
+Under **General → Screen saver**, select **Clock and usage** to use the dashboard for the main button, full-screen shortcuts and display-based idle protection. **Add schedule** lets you name a schedule, pick a local start time and select individual weekdays. Each entry can be edited, disabled or deleted. Schedules run while Curtain is open, use the manual display selection and skip occurrences during an existing protection session.
+
+Curtain queries the locally signed-in clients for quota while the dashboard is visible, refreshing every five minutes or at an earlier known reset. The last reading is kept on this PC and appears as soon as the dashboard opens, then updates in place. Claude Code starts its client for each query, which usually takes a few seconds. Today's output token count beside the clock refreshes about once a minute from local session logs.
+
 ## Made for the moments you step away
 
 Curtain can watch for a period of keyboard and mouse inactivity and start protection automatically. You choose both **when** and **what** to protect.
@@ -115,6 +125,8 @@ Curtain is a **visual privacy overlay**, not a Windows sign-in lock or a defense
 ## Feedback and open source
 
 Curtain's source code is publicly available under **GPL-3.0-only**. Use [GitHub Issues](https://github.com/Cheney-0821/Curtain/issues) to report bugs or suggest improvements.
+
+For a project-local Windows build, extract the .NET SDK into `.local/dotnet` and run `.\scripts\verify.ps1`. The build scripts keep NuGet packages, CLI caches and temporary files under `.local`. To run individual commands in the same environment, use `.\scripts\With-BuildEnvironment.ps1 { dotnet --info }`.
 
 The stable installer and in-app update feed are hosted on the official update domain above. The [GitHub Release](https://github.com/Cheney-0821/Curtain/releases/tag/v0.4.4) includes release notes, the source commit, asset checksums, and GitHub-hosted downloads.
 

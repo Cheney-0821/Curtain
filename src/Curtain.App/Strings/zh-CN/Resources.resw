@@ -530,4 +530,88 @@
   <data name="ClearRegionCancel" xml:space="preserve"><value>取消编辑</value></data>
   <data name="ClearRegionSaved" xml:space="preserve"><value>已保存此窗口的清晰区域。</value></data>
   <data name="ClearRegionUnavailable" xml:space="preserve"><value>请先打开目标窗口，再编辑清晰区域。</value></data>
+  <data name="ScreenSaverTitle" xml:space="preserve">
+    <value>屏保</value>
+  </data>
+  <data name="ScreenSaverStyle" xml:space="preserve">
+    <value>全屏保护样式</value>
+  </data>
+  <data name="ScreenSaverBlur" xml:space="preserve">
+    <value>磨砂虚化</value>
+  </data>
+  <data name="ScreenSaverClock" xml:space="preserve">
+    <value>时钟与用量</value>
+  </data>
+  <data name="ScreenSaverFiveHours" xml:space="preserve"><value>5 小时已用</value></data>
+  <data name="ScreenSaverSevenDays" xml:space="preserve"><value>7 天已用</value></data>
+  <data name="ScreenSaverQuotaLoading" xml:space="preserve"><value>正在查询额度…</value></data>
+  <data name="ScreenSaverQuotaReset" xml:space="preserve"><value>{0} 重置</value></data>
+  <data name="ScreenSaverNoReset" xml:space="preserve"><value>暂无重置时间</value></data>
+  <data name="ScreenSaverDailyOutput" xml:space="preserve"><value>本机今日输出 Token</value></data>
+  <data name="ScreenSaverNoData" xml:space="preserve">
+    <value>暂无数据</value>
+  </data>
+  <data name="ScreenSaverStart" xml:space="preserve">
+    <value>立即显示屏保</value>
+  </data>
+  <data name="ScreenSaverSchedules" xml:space="preserve">
+    <value>屏保计划</value>
+  </data>
+  <data name="ScreenSaverScheduleHint" xml:space="preserve">
+    <value>在指定的本地时间，为选定的显示器开启屏保。Curtain 需在后台运行。</value>
+  </data>
+  <data name="ScreenSaverAdd" xml:space="preserve">
+    <value>添加计划</value>
+  </data>
+  <data name="ScreenSaverEdit" xml:space="preserve">
+    <value>编辑</value>
+  </data>
+  <data name="ScreenSaverRemove" xml:space="preserve">
+    <value>删除</value>
+  </data>
+  <data name="ScreenSaverName" xml:space="preserve">
+    <value>计划名称</value>
+  </data>
+  <data name="ScreenSaverTime" xml:space="preserve">
+    <value>启动时间</value>
+  </data>
+  <data name="ScreenSaverRepeat" xml:space="preserve">
+    <value>重复日期</value>
+  </data>
+  <data name="ScreenSaverSave" xml:space="preserve">
+    <value>保存</value>
+  </data>
+  <data name="ScreenSaverCancel" xml:space="preserve">
+    <value>取消</value>
+  </data>
+  <data name="SaverProfileName" xml:space="preserve"><value>屏保昵称（选填）</value></data>
+  <data name="SaverActivity" xml:space="preserve"><value>Codex Token 活动</value></data>
+  <data name="SaverViewActivity" xml:space="preserve"><value>查看活动详情  ›</value></data>
+  <data name="SaverGrid" xml:space="preserve"><value>平面</value></data>
+  <data name="SaverHoverDay" xml:space="preserve"><value>将指针移到某一天，可查看日期和 Token 数。</value></data>
+  <data name="SaverCloseDetails" xml:space="preserve"><value>关闭活动详情</value></data>
+  <data name="SaverLifetime" xml:space="preserve"><value>累计 Token</value></data>
+  <data name="SaverPeak" xml:space="preserve"><value>单日峰值</value></data>
+  <data name="SaverLongestTask" xml:space="preserve"><value>最长任务</value></data>
+  <data name="SaverLongestStreak" xml:space="preserve"><value>最长连续</value></data>
+  <data name="SaverCurrentStreak" xml:space="preserve"><value>当前连续</value></data>
+  <data name="SaverDuration" xml:space="preserve"><value>{0} 小时 {1} 分</value></data>
+  <data name="SaverDays" xml:space="preserve"><value>{0} 天</value></data>
+  <data name="SaverLastWeeks" xml:space="preserve"><value>最近 {0} 周</value></data>
+  <data name="SaverWindowTotal" xml:space="preserve"><value>{0} 周合计</value></data>
+  <data name="SaverBusiestDay" xml:space="preserve"><value>最忙一天</value></data>
+  <data name="SaverWeekdayRhythm" xml:space="preserve"><value>每周节律</value></data>
+  <data name="SaverDailyAverage" xml:space="preserve"><value>日均</value></data>
+  <data name="SaverBusiestWeekday" xml:space="preserve"><value>{0}最活跃</value></data>
+  <data name="SaverWeeklyTrend" xml:space="preserve"><value>每周 Token</value></data>
+  <data name="SaverWeeklyAverage" xml:space="preserve"><value>周均 {0}</value></data>
+  <data name="SaverBestWeek" xml:space="preserve"><value>最高一周 {0}</value></data>
+  <data name="SaverLess" xml:space="preserve"><value>少</value></data>
+  <data name="SaverMore" xml:space="preserve"><value>多</value></data>
+  <data name="SaverTokenActivity" xml:space="preserve"><value>Token 活动</value></data>
+  <data name="SaverClaudeActivity" xml:space="preserve"><value>Claude Code Token 活动</value></data>
+  <data name="SaverLocalLifetime" xml:space="preserve"><value>本机累计 Token</value></data>
+  <data name="SaverActiveDays" xml:space="preserve"><value>活跃天数</value></data>
+  <data name="SaverClaudeSource" xml:space="preserve"><value>统计本机 Claude Code 日志中的输出 Token，悬停可查看每天详情。</value></data>
+  <data name="SaverClaudeScanning" xml:space="preserve"><value>正在统计本机 Claude Code 日志…</value></data>
 </root>

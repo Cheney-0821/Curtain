@@ -68,7 +68,8 @@ public sealed partial class ScreenSaverWindow
         _activityDirty = false;
         _displayed = data; _displayedClaude = _showClaude; _chartDay = today; _chartLanguage = culture.Name;
         ActivityTitle.Text = L("SaverTokenActivity");
-        DrawerTitle.Text = L(_showClaude ? "SaverClaudeActivity" : "SaverActivity");
+        ShowActivityTab.Content = L("SaverTokenActivity");
+        ShowStorageTab.Content = L("SaverStorageTab");
         ActivityRange.Text = L("SaverLastWeeks", OverviewWeeks);
         ActivityOpen.Content = L("SaverViewActivity");
         ShowGrid.Content = L("SaverGrid");
@@ -78,11 +79,12 @@ public sealed partial class ScreenSaverWindow
         AutomationProperties.SetName(CloseDetails, L("SaverCloseDetails"));
         Segment(ShowCodexActivity, !_showClaude);
         Segment(ShowClaudeActivity, _showClaude);
+        Segment(DrawerCodex, !_showClaude);
+        Segment(DrawerClaude, _showClaude);
 
         var days = CurrentDays;
         bool hasDays = days is not null;
         ActivityEmpty.Visibility = hasDays ? Visibility.Collapsed : Visibility.Visible;
-        ActivityOpen.IsEnabled = hasDays;
         OverviewHost.Height = hasDays ? 178 : 72;
         OverviewFooter.Visibility = SummaryStrip.Visibility = hasDays ? Visibility.Visible : Visibility.Collapsed;
         OverviewChart.ShowDays(days, today, OverviewWeeks, culture);
@@ -102,11 +104,8 @@ public sealed partial class ScreenSaverWindow
             (L("SaverLongestTask"), _activity.LongestTurnSeconds is long seconds ? L("SaverDuration", seconds / 3600, seconds / 60 % 60) : null, null),
             (L("SaverLongestStreak"), Days(_activity.LongestStreak), null),
             (L("SaverCurrentStreak"), Days(_activity.CurrentStreak), null));
-        if (Drawer.IsPaneOpen)
-        {
-            if (hasDays) FillDrawer(animate: false);
-            else Drawer.IsPaneOpen = false;
-        }
+        // The drawer stays open without data: its storage tab does not depend on the calendar.
+        if (Drawer.IsPaneOpen) FillDrawer(animate: false);
     }
 
     private void ChooseCodex(object sender, RoutedEventArgs args) => ChooseSource(claude: false);
@@ -117,7 +116,9 @@ public sealed partial class ScreenSaverWindow
         if (_showClaude == claude) return;
         _showClaude = claude;
         _activityDirty = true;
-        UpdateActivity(_chartDay, CultureInfo.GetCultureInfo(_chartLanguage));
+        var culture = CultureInfo.GetCultureInfo(_chartLanguage);
+        UpdateActivity(_chartDay, culture);
+        UpdateStorage(culture);
     }
 
     private static string? Tokens(long? count, CultureInfo culture) => count is long value ? TokenFormat.Compact(value, culture) : null;
@@ -147,7 +148,18 @@ public sealed partial class ScreenSaverWindow
 
     private void FillDrawer(bool animate)
     {
-        if (CurrentDays is not { } days) return;
+        var days = CurrentDays;
+        // Without a calendar the tab keeps its size and says why it is empty.
+        ActivityDetails.Opacity = days is null ? 0 : 1;
+        ActivityDetails.IsHitTestVisible = days is not null;
+        ActivityDetailsEmpty.Text = ActivityEmpty.Text;
+        ActivityDetailsEmpty.Visibility = days is null ? Visibility.Visible : Visibility.Collapsed;
+        if (days is null)
+        {
+            _drawerRange = "";
+            DrawerHeading();
+            return;
+        }
         var culture = CultureInfo.GetCultureInfo(_chartLanguage);
         var window = ActivityWindow.Measure(days, _chartDay, DetailWeeks);
         // Codex reports its own streaks; local Claude Code streaks come from the same calendar shown here.
@@ -158,7 +170,8 @@ public sealed partial class ScreenSaverWindow
             (longest, current) = (local.LongestStreak, local.CurrentStreak);
         }
         string Short(DateOnly date) => date.ToString(culture.TwoLetterISOLanguageName == "zh" ? "M" : "MMM d", culture);
-        DrawerRange.Text = window.First.ToString("d", culture) + "  –  " + _chartDay.ToString("d", culture);
+        _drawerRange = window.First.ToString("d", culture) + "  –  " + _chartDay.ToString("d", culture);
+        DrawerHeading();
         DrawerWeeks.Text = L("SaverLastWeeks", DetailWeeks);
         Stats(DrawerStats, culture,
             (L("SaverWindowTotal", DetailWeeks), TokenFormat.Compact(window.Total, culture), null),
@@ -192,7 +205,7 @@ public sealed partial class ScreenSaverWindow
     private void OpenChart(object sender, TappedRoutedEventArgs args) => ShowActivityDrawer();
     private void ShowActivityDrawer()
     {
-        if (CurrentDays is null) return;
+        ShowDrawerTab(storage: false, animate: false);
         FillDrawer(animate: true);
         DetailChart.SetElevated(false, false);
         Drawer.IsPaneOpen = true;

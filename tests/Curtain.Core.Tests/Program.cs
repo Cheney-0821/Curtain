@@ -393,5 +393,6 @@ Check(System.Text.Json.JsonSerializer.Deserialize<CurtainUserSettings>(dualShort
 passed += ProtectedAppRuleTests.Run();
 passed += FullscreenInteractionTests.Run();
 ScreenSaverTests.Run(Check);
+StorageTests.Run(Check);
 passed += AutoBindWindowPolicyTests.Run();
 Console.WriteLine($"OK: {passed} assertions passed.");

@@ -589,7 +589,7 @@
   <data name="SaverViewActivity" xml:space="preserve"><value>查看活动详情  ›</value></data>
   <data name="SaverGrid" xml:space="preserve"><value>平面</value></data>
   <data name="SaverHoverDay" xml:space="preserve"><value>将指针移到某一天，可查看日期和 Token 数。</value></data>
-  <data name="SaverCloseDetails" xml:space="preserve"><value>关闭活动详情</value></data>
+  <data name="SaverCloseDetails" xml:space="preserve"><value>关闭详情</value></data>
   <data name="SaverLifetime" xml:space="preserve"><value>累计 Token</value></data>
   <data name="SaverPeak" xml:space="preserve"><value>单日峰值</value></data>
   <data name="SaverLongestTask" xml:space="preserve"><value>最长任务</value></data>
@@ -614,4 +614,28 @@
   <data name="SaverActiveDays" xml:space="preserve"><value>活跃天数</value></data>
   <data name="SaverClaudeSource" xml:space="preserve"><value>统计本机 Claude Code 日志中的输出 Token，悬停可查看每天详情。</value></data>
   <data name="SaverClaudeScanning" xml:space="preserve"><value>正在统计本机 Claude Code 日志…</value></data>
+  <data name="StorageRefresh" xml:space="preserve"><value>刷新</value></data>
+  <data name="StorageCategoryChats" xml:space="preserve"><value>聊天记录</value></data>
+  <data name="StorageCategoryWorktrees" xml:space="preserve"><value>工作树</value></data>
+  <data name="StorageCategorySnapshots" xml:space="preserve"><value>文件快照</value></data>
+  <data name="StorageCategoryVisuals" xml:space="preserve"><value>可视化内容</value></data>
+  <data name="StorageCategoryPlugins" xml:space="preserve"><value>插件与技能</value></data>
+  <data name="StorageCategoryOther" xml:space="preserve"><value>其他</value></data>
+  <data name="StorageBreakdownByMonth" xml:space="preserve"><value>聊天记录 · 按月份</value></data>
+  <data name="StorageBreakdownByProject" xml:space="preserve"><value>聊天记录 · 按项目</value></data>
+  <data name="StorageBreakdownRest" xml:space="preserve"><value>其余 {0} 项</value></data>
+  <data name="StorageBreakdownRoot" xml:space="preserve"><value>直接存放的文件</value></data>
+  <data name="StorageBreakdownEmpty" xml:space="preserve"><value>暂无聊天记录</value></data>
+  <data name="StorageMeasuring" xml:space="preserve"><value>正在统计…</value></data>
+  <data name="StorageMeasuredAt" xml:space="preserve"><value>统计于 {0}</value></data>
+  <data name="StorageMissing" xml:space="preserve"><value>此电脑上没有找到 {0} 的数据文件夹：{1}。如果它装在别处，请设置环境变量 {2}。</value></data>
+  <data name="SaverStorageTab" xml:space="preserve"><value>本机存储</value></data>
+  <data name="SaverStorageTitle" xml:space="preserve"><value>{0} 本机存储</value></data>
+  <data name="SaverStorageTotal" xml:space="preserve"><value>总占用</value></data>
+  <data name="SaverStorageMonths" xml:space="preserve"><value>有记录的月份</value></data>
+  <data name="SaverStorageProjects" xml:space="preserve"><value>项目</value></data>
+  <data name="SaverMonthCount" xml:space="preserve"><value>{0} 个月</value></data>
+  <data name="SaverProjectCount" xml:space="preserve"><value>{0} 个</value></data>
+  <data name="SaverStorageShare" xml:space="preserve"><value>占用分布</value></data>
+  <data name="SaverStorageReadOnly" xml:space="preserve"><value>只读取文件大小，不会修改或删除任何文件。</value></data>
 </root>

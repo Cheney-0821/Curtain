@@ -589,7 +589,7 @@
   <data name="SaverViewActivity" xml:space="preserve"><value>Explore activity  ›</value></data>
   <data name="SaverGrid" xml:space="preserve"><value>Grid</value></data>
   <data name="SaverHoverDay" xml:space="preserve"><value>Hover over a day to see its date and token count.</value></data>
-  <data name="SaverCloseDetails" xml:space="preserve"><value>Close activity details</value></data>
+  <data name="SaverCloseDetails" xml:space="preserve"><value>Close details</value></data>
   <data name="SaverLifetime" xml:space="preserve"><value>Lifetime tokens</value></data>
   <data name="SaverPeak" xml:space="preserve"><value>Peak daily tokens</value></data>
   <data name="SaverLongestTask" xml:space="preserve"><value>Longest task</value></data>
@@ -614,4 +614,28 @@
   <data name="SaverActiveDays" xml:space="preserve"><value>Active days</value></data>
   <data name="SaverClaudeSource" xml:space="preserve"><value>Output tokens from Claude Code logs on this PC. Hover over a day for details.</value></data>
   <data name="SaverClaudeScanning" xml:space="preserve"><value>Reading Claude Code logs on this PC…</value></data>
+  <data name="StorageRefresh" xml:space="preserve"><value>Refresh</value></data>
+  <data name="StorageCategoryChats" xml:space="preserve"><value>Chats</value></data>
+  <data name="StorageCategoryWorktrees" xml:space="preserve"><value>Worktrees</value></data>
+  <data name="StorageCategorySnapshots" xml:space="preserve"><value>File snapshots</value></data>
+  <data name="StorageCategoryVisuals" xml:space="preserve"><value>Visualizations</value></data>
+  <data name="StorageCategoryPlugins" xml:space="preserve"><value>Plugins and skills</value></data>
+  <data name="StorageCategoryOther" xml:space="preserve"><value>Other</value></data>
+  <data name="StorageBreakdownByMonth" xml:space="preserve"><value>Chats by month</value></data>
+  <data name="StorageBreakdownByProject" xml:space="preserve"><value>Chats by project</value></data>
+  <data name="StorageBreakdownRest" xml:space="preserve"><value>{0} more</value></data>
+  <data name="StorageBreakdownRoot" xml:space="preserve"><value>Loose files</value></data>
+  <data name="StorageBreakdownEmpty" xml:space="preserve"><value>No chats yet</value></data>
+  <data name="StorageMeasuring" xml:space="preserve"><value>Measuring…</value></data>
+  <data name="StorageMeasuredAt" xml:space="preserve"><value>Measured at {0}</value></data>
+  <data name="StorageMissing" xml:space="preserve"><value>No {0} data folder was found on this PC at {1}. If it is somewhere else, set the {2} environment variable.</value></data>
+  <data name="SaverStorageTab" xml:space="preserve"><value>Storage</value></data>
+  <data name="SaverStorageTitle" xml:space="preserve"><value>{0} storage on this PC</value></data>
+  <data name="SaverStorageTotal" xml:space="preserve"><value>Total</value></data>
+  <data name="SaverStorageMonths" xml:space="preserve"><value>Months with chats</value></data>
+  <data name="SaverStorageProjects" xml:space="preserve"><value>Projects</value></data>
+  <data name="SaverMonthCount" xml:space="preserve"><value>{0} months</value></data>
+  <data name="SaverProjectCount" xml:space="preserve"><value>{0}</value></data>
+  <data name="SaverStorageShare" xml:space="preserve"><value>Breakdown</value></data>
+  <data name="SaverStorageReadOnly" xml:space="preserve"><value>Only file sizes are read. Nothing is changed or deleted.</value></data>
 </root>

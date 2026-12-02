@@ -64,13 +64,17 @@ public sealed partial class ScreenSaverWindow : Window
         }
     }
 
-    private static string ClientFolder(string variable, string defaultFolder, string child)
+    // CODEX_HOME and CLAUDE_CONFIG_DIR move a client's data folder; otherwise it is in the current user's profile.
+    private static string ClientRoot(string variable, string defaultFolder)
     {
         string? root = Environment.GetEnvironmentVariable(variable);
-        if (string.IsNullOrWhiteSpace(root))
-            root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), defaultFolder);
-        return Path.Combine(root, child);
+        return string.IsNullOrWhiteSpace(root)
+            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), defaultFolder)
+            : Environment.ExpandEnvironmentVariables(root.Trim().Trim('"'));
     }
+
+    private static string ClientFolder(string variable, string defaultFolder, string child) =>
+        Path.Combine(ClientRoot(variable, defaultFolder), child);
 
     internal void SetVisible(bool visible)
     {
@@ -135,6 +139,7 @@ public sealed partial class ScreenSaverWindow : Window
         ClockText.Text = now.ToString("HH:mm", culture);
         DailyTitle.Text = LocalizationService.Get("ScreenSaverDailyOutput");
         UpdateActivity(day, culture);
+        UpdateStorage(culture);
         UpdateQuota(DateTimeOffset.Now, culture);
         if (_shownDay != day)
         {

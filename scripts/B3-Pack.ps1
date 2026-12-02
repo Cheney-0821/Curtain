@@ -8,6 +8,13 @@
 )
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+$packSdk = Join-Path $repo '.local/dotnet'
+if ((Test-Path -LiteralPath (Join-Path $packSdk 'dotnet.exe')) -and $env:CURTAIN_BUILD_ROOT -ne $repo) {
+    $packScript = $PSCommandPath
+    $packArguments = $PSBoundParameters
+    & (Join-Path $PSScriptRoot 'With-BuildEnvironment.ps1') { & $packScript @packArguments }
+    return
+}
 $project = Join-Path $repo 'src/Curtain.App/Curtain.App.csproj'
 $versionMapPath = Join-Path $repo 'release/diagnostic-version-map.json'
 $versionMap = Get-Content -LiteralPath $versionMapPath -Raw | ConvertFrom-Json

@@ -88,6 +88,10 @@ public sealed record ProtectedAppRule
     /// <summary>Null means follow the current global protection defaults.</summary>
     public WindowProtectionSettings? CustomProtection { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? KeepEmojiPanelClear { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<WindowProtectionShortcut>? WindowShortcuts { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<WindowClearLayout>? ClearLayouts { get; init; }
     public DateTimeOffset CreatedAtUtc { get; init; } = DateTimeOffset.UtcNow;
     public DateTimeOffset UpdatedAtUtc { get; init; } = DateTimeOffset.UtcNow;
@@ -112,6 +116,10 @@ public sealed record ProtectedAppRule
             CustomProtection = CustomProtection is null ? null : WindowBlurScale.Normalize(CustomProtection),
             ClearLayouts = ClearLayouts?.Where(layout => layout is { IsValid: true })
                 .DistinctBy(layout => (layout.WindowClass.ToUpperInvariant(), layout.Slot))
+                .Take(WindowClearLayout.MaxLayouts).ToArray(),
+            WindowShortcuts = WindowShortcuts?.Where(shortcut => shortcut is { IsValid: true })
+                .DistinctBy(shortcut => (shortcut.WindowClass.ToUpperInvariant(), shortcut.Slot))
+                .DistinctBy(shortcut => (shortcut.Keys.Modifiers, shortcut.Keys.VirtualKey))
                 .Take(WindowClearLayout.MaxLayouts).ToArray(),
             CreatedAtUtc = CreatedAtUtc == default ? DateTimeOffset.UtcNow : CreatedAtUtc,
             UpdatedAtUtc = UpdatedAtUtc == default ? DateTimeOffset.UtcNow : UpdatedAtUtc

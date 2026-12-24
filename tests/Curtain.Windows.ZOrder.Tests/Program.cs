@@ -1,6 +1,8 @@
 using System.Runtime.InteropServices;
 using Curtain.App.Interop;
 using Curtain.Core.Geometry;
+using Curtain.Core.Protection;
+using Curtain.Core.Sessions;
 
 NativeZOrderCheck.Run();
 
@@ -127,6 +129,20 @@ internal static class NativeZOrderCheck
             Check(NativeMethods.SetOverlayOwner(popup, target) &&
                 NativeMethods.FindContainedToolPopup(target, bounds, process, thread, popupClass, false)?.Handle == popup,
                 "owned tool popup matches the stricter owner rule");
+            var identity = new WindowIdentity(target.ToInt64(), process, thread, NativeMethods.ClassOf(target), 0);
+            Check(NativeMethods.FindClearEmojiPanel(identity, bounds, popupClass, EmojiPanelKind.WeCom, 96)?.Handle == popup &&
+                NativeMethods.FindClearEmojiPanel(identity with { ProcessId = 0 }, bounds, popupClass, EmojiPanelKind.WeCom, 96) is null &&
+                NativeMethods.FindClearEmojiPanel(identity, bounds, popupClass, EmojiPanelKind.WeChat, 96) is null,
+                "clear emoji panel requires the matching process, ownership and panel profile");
+            Check(NativeMethods.PositionBetweenOwnerAndPopup(overlay, target, popup, bounds, pin) &&
+                IsAbove(popup, overlay) && IsAbove(overlay, target) &&
+                NativeMethods.GetWindow(overlay, NativeMethods.GW_OWNER) == target &&
+                NativeMethods.GetForegroundWindow() == foreground,
+                "clear panel stays above the overlay while the owner stays covered and focus is unchanged");
+            Check(NativeMethods.PositionAbove(pin, overlay, bounds) &&
+                NativeMethods.PositionBetweenOwnerAndPopup(overlay, target, popup, bounds, pin) &&
+                IsAbove(popup, pin) && IsAbove(pin, overlay),
+                "pin and clear panel retain their order across repeated updates");
             Check(NativeMethods.PositionAbove(overlay, target, bounds) &&
                 NativeMethods.PositionAbove(pin, overlay, bounds) &&
                 (NativeMethods.GetWindowLongPtr(overlay, NativeMethods.GWL_EXSTYLE).ToInt64() & 0x8) == 0 &&
@@ -143,6 +159,10 @@ internal static class NativeZOrderCheck
                 NativeMethods.GetWindow(regionControl, NativeMethods.GW_OWNER) == overlay &&
                 NativeMethods.GetForegroundWindow() == foreground,
                 "clear-area control returns above the normal overlay and preserves focus and ownership");
+            NativeMethods.ShowWindow(popup, NativeMethods.SW_HIDE);
+            Check(!NativeMethods.PositionBetweenOwnerAndPopup(overlay, target, popup, bounds, pin) &&
+                NativeMethods.KeepAboveNormalWindows(overlay, pin) && IsAbove(overlay, target),
+                "closing the panel restores the normal blur layer above the owner");
         }
         finally
         {

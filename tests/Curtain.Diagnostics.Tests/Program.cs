@@ -16,9 +16,10 @@ if (args.FirstOrDefault() == "child-file")
 if (args.FirstOrDefault() == "child-wait") { Thread.Sleep(30_000); return; }
 bool sessionChild = args.FirstOrDefault() == "child-session";
 if (sessionChild) args = args.Skip(1).ToArray();
-if (args.Length != 2) throw new ArgumentException("Expected product publish directory and isolated evidence directory.");
+if (args.Length is < 2 or > 3) throw new ArgumentException("Expected product publish directory, isolated evidence directory, and optional stable version.");
 string appDir = Path.GetFullPath(args[0]);
 string evidence = Path.GetFullPath(args[1]);
+string expectedVersion = args.Length == 3 ? args[2] : "0.3.1";
 Directory.CreateDirectory(evidence);
 AssemblyLoadContext.Default.Resolving += (context, name) =>
 {
@@ -47,8 +48,8 @@ void Record(string name, string? businessSession = null)
 int passed = 0;
 void Check(bool valid, string name) { if (!valid) throw new Exception("FAIL: " + name); passed++; Console.WriteLine("PASS: " + name); }
 
-Check(Field(identity, "ProductVersion") == "0.3.1", "full SemVer comes from product assembly, not test host");
-Check(Field(identity, "FileVersion") == "0.3.1.0" && Field(identity, "AssemblyVersion") == "0.2.0.0", "numeric file version and stable assembly version");
+Check(Field(identity, "ProductVersion") == expectedVersion, "full SemVer comes from product assembly, not test host");
+Check(Field(identity, "FileVersion") == expectedVersion + ".0" && Field(identity, "AssemblyVersion") == "0.2.0.0", "numeric file version and stable assembly version");
 Check(System.Text.RegularExpressions.Regex.IsMatch(Field(identity, "GitCommit"), "^[a-f0-9]{40}$"), "full Git commit captured");
 Check(Guid.TryParse(Field(identity, "BuildId"), out _) && DateTimeOffset.TryParse(Field(identity, "BuildTimestampUtc"), out _), "unique build id and UTC timestamp captured");
 string dirtyState = Field(identity, "WorkingTreeDirty");
@@ -130,8 +131,8 @@ System.Xml.Linq.XElement Crash(string version, string? time, string? pid)
 }
 var historical = Crash("0.2.0.0", sessionStart.AddDays(-2).ToString("O"), Environment.ProcessId.ToString());
 Check((string?)historical.Attribute("eventTimeRelation") == "BeforeCurrentSessionStart" && (string?)historical.Attribute("versionAttribution") == "LegacyAmbiguous" && historical.Attribute("resolvedProductVersion") is null, "historical Xaml crash never attributed to current beta");
-var exact = Crash("0.3.1.0", sessionStart.AddSeconds(1).ToString("O"), $"0x{Environment.ProcessId:X}");
-Check((string?)exact.Attribute("resolvedProductVersion") == "0.3.1" && (string?)exact.Attribute("processCorrelation") == "Matched", "named fault PID plus time and exact version correlate");
+var exact = Crash(expectedVersion + ".0", sessionStart.AddSeconds(1).ToString("O"), $"0x{Environment.ProcessId:X}");
+Check((string?)exact.Attribute("resolvedProductVersion") == expectedVersion && (string?)exact.Attribute("processCorrelation") == "Matched", "named fault PID plus time and exact version correlate");
 var missing = Crash("", null, null);
 Check((string?)missing.Attribute("eventTimeRelation") == "Unknown" && (string?)missing.Attribute("versionAttribution") == "Unknown" && (string?)missing.Attribute("processCorrelation") == "NotAvailable" && missing.Attribute("faultingProcessId") is null, "System Execution PID is not a fault PID; missing evidence stays unknown");
 Check((string?)Crash("0.2.0.7", sessionStart.AddSeconds(1).ToString("O"), "1").Attribute("processCorrelation") == "OtherProcess", "time alone cannot correlate another process");
@@ -158,6 +159,19 @@ using (var record = JsonDocument.Parse(identityLine))
     using var safeRecord = JsonDocument.Parse(sanitizedOutput.ToArray());
     Check(safeRecord.RootElement.GetProperty("buildId").GetString() == Field(identity, "BuildId") && safeRecord.RootElement.GetProperty("appSessionId").GetString() == Field(appSession, "AppSessionId"), "bundle sanitization preserves original build and session identity");
 }
+File.WriteAllText(Path.Combine(data, "settings.json"), """
+    {"SchemaVersion":1,"WindowProtection":{"HoverReveal":2,"HoverRadius":144},
+     "Hotkey":{"Enabled":true,"Modifiers":6,"VirtualKey":117}}
+    """);
+File.WriteAllText(Path.Combine(data, "protected-apps.json"), """
+    {"schemaVersion":1,"rules":[{
+        "ruleId":"88d728da-4dec-4b0e-bbf4-b69afd394140",
+        "identity":{"executablePath":"C:\\PrivateTest\\app.exe","displayName":"PrivateTestName"},
+        "customProtection":{"hoverReveal":1,"hoverRadius":112},"keepEmojiPanelClear":true,
+        "windowShortcuts":[{"windowClass":"PrivateTestClass","slot":0,
+            "keys":{"enabled":true,"modifiers":6,"virtualKey":118}}]
+    }]}
+    """);
 object builder = Activator.CreateInstance(bundleType, nonPublic: true)!;
 object bundle = bundleType.GetMethod("Create", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(builder, [evidence, false, false])!;
 Check(Field(bundle, "Success") == "True", "local diagnostic ZIP generated using isolated test logs");
@@ -168,8 +182,21 @@ using (var zip = System.IO.Compression.ZipFile.OpenRead(Field(bundle, "ArchivePa
     using var environment = ReadJson("system/environment.json");
     using var manifest = ReadJson("manifest.json");
     Check(new[] { summary, environment, manifest }.All(x => x.RootElement.GetProperty("schemaVersion").GetInt32() == 2), "all three diagnostic schemas upgraded");
-    Check(new[] { summary, environment, manifest }.All(x => x.RootElement.GetProperty("versionIdentity").GetProperty("productVersion").GetString() == "0.3.1"), "summary environment and manifest share identity");
+    Check(new[] { summary, environment, manifest }.All(x => x.RootElement.GetProperty("versionIdentity").GetProperty("productVersion").GetString() == expectedVersion), "summary environment and manifest share identity");
     Check(summary.RootElement.GetProperty("structuredLogWindowHours").GetInt32() == 24 && summary.RootElement.GetProperty("windowsEventWindowDays").GetInt32() == 7, "collection windows explicit");
+    using var settings = ReadJson("system/settings-status.json");
+    using var rules = ReadJson("system/protected-rules-status.json");
+    var defaults = settings.RootElement.GetProperty("windowProtection");
+    Check(defaults.GetProperty("hoverReveal").GetString() == "Pointer" && defaults.GetProperty("hoverRadiusDip").GetInt32() == 144,
+        "diagnostic bundle includes global hover mode and radius");
+    var rule = rules.RootElement.GetProperty("protection").EnumerateArray().Single();
+    Check(rule.GetProperty("ruleId").GetString() == "88d728da4dec4b0ebbf4b69afd394140" && !rule.GetProperty("followsGlobal").GetBoolean() &&
+        rule.GetProperty("customProtection").GetProperty("hoverReveal").GetString() == "Window" &&
+        rule.GetProperty("keepEmojiPanelClear").GetBoolean() && rule.GetProperty("windowShortcutCount").GetInt32() == 1,
+        "diagnostic bundle correlates per-app hover override, panel option and shortcut count");
+    string status = settings.RootElement.GetRawText() + rules.RootElement.GetRawText();
+    Check(!status.Contains("PrivateTest") && !status.Contains("virtualKey", StringComparison.OrdinalIgnoreCase) &&
+        !status.Contains("modifiers", StringComparison.OrdinalIgnoreCase), "diagnostic settings exclude program identity and key bindings");
     foreach (var item in manifest.RootElement.GetProperty("files").EnumerateArray())
     {
         using var content = zip.GetEntry(item.GetProperty("name").GetString()!)!.Open();
@@ -177,7 +204,7 @@ using (var zip = System.IO.Compression.ZipFile.OpenRead(Field(bundle, "ArchivePa
         Check(memory.Length == item.GetProperty("sizeBytes").GetInt64() && Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(memory.ToArray())) == item.GetProperty("sha256").GetString(), "manifest entry size and SHA256 match");
     }
 }
-using var listener = new CaptureListener();
+using var listener = new CaptureListener(expectedVersion);
 using var cancel = new CancellationTokenSource();
 Task[] writers = Enumerable.Range(0, 6).Select(_ => Task.Run(() =>
 {
@@ -265,7 +292,7 @@ else
 Check(true, "actual ETW control attempt completes without elevation or policy changes");
 Console.WriteLine($"OK: {passed} diagnostic assertions passed.");
 
-sealed class CaptureListener : EventListener
+sealed class CaptureListener(string productVersion) : EventListener
 {
     private int _count;
     public bool IdentityPayloadSeen;
@@ -277,6 +304,6 @@ sealed class CaptureListener : EventListener
     { if (source.Name == "Curtain-Privacy") EnableEvents(source, EventLevel.Verbose, EventKeywords.All); }
     protected override void OnEventWritten(EventWrittenEventArgs data)
     { if (data.EventId == 1 && data.PayloadNames is not null && data.Payload is not null)
-        IdentityPayloadSeen |= data.PayloadNames.Contains("appSessionId") && data.PayloadNames.Contains("productVersion") && data.Payload.Contains("0.3.1");
+        IdentityPayloadSeen |= data.PayloadNames.Contains("appSessionId") && data.PayloadNames.Contains("productVersion") && data.Payload.Contains(productVersion);
       if (data.EventId is 1 or 2) { Interlocked.Increment(ref _count); if (data.EventId == 1) Interlocked.Increment(ref _recordCount); else Interlocked.Increment(ref _stateCount); } else if (data.EventId == 0) Console.WriteLine("PROVIDER_SCHEMA_ERROR=" + string.Join(";", data.Payload ?? new System.Collections.ObjectModel.ReadOnlyCollection<object?>([]))); }
 }

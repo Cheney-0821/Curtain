@@ -36,9 +36,6 @@
   <data name="RestoreScreenButton" xml:space="preserve">
     <value>恢复屏幕</value>
   </data>
-  <data name="EndAutoProtectionButton" xml:space="preserve">
-    <value>结束自动保护</value>
-  </data>
   <data name="PickerHelp" xml:space="preserve">
     <value>窗口已确认。</value>
   </data>
@@ -425,7 +422,7 @@
   <data name="ScopeDisplayOffline" xml:space="preserve"><value>{0}（未连接）</value></data>
   <data name="ScopeSelectedDisplay" xml:space="preserve"><value>所选显示器</value></data>
   <data name="ScopeDisplayUnavailable" xml:space="preserve"><value>所选显示器当前不可用。连接该显示器或选择其他保护范围。</value></data>
-  <data name="ScreenHotkeyHint" xml:space="preserve"><value>切换全屏保护，或结束自动保护。</value></data>
+  <data name="ScreenHotkeyHint" xml:space="preserve"><value>切换全屏保护。</value></data>
   <data name="HotkeyHint" xml:space="preserve"><value>按下组合键进入选窗，单击目标确认。</value></data>
   <data name="ProtectionAutomationTitle" xml:space="preserve"><value>自动保护与快捷键</value></data>
   <data name="EditHotkey" xml:space="preserve"><value>编辑选窗快捷键</value></data>
@@ -530,4 +527,24 @@
   <data name="ClearRegionCancel" xml:space="preserve"><value>取消编辑</value></data>
   <data name="ClearRegionSaved" xml:space="preserve"><value>已保存此窗口的清晰区域。</value></data>
   <data name="ClearRegionUnavailable" xml:space="preserve"><value>请先打开目标窗口，再编辑清晰区域。</value></data>
+  <data name="HoverRevealHeader" xml:space="preserve"><value>悬停查看</value></data>
+  <data name="HoverRevealHint" xml:space="preserve"><value>鼠标移入时临时看清，移开后恢复模糊。</value></data>
+  <data name="HoverRevealOff" xml:space="preserve"><value>关闭</value></data>
+  <data name="HoverRevealWindow" xml:space="preserve"><value>整窗清晰</value></data>
+  <data name="HoverRevealPointer" xml:space="preserve"><value>鼠标周围清晰</value></data>
+  <data name="AdjustHoverRadius" xml:space="preserve"><value>调整范围</value></data>
+  <data name="HoverRadiusTitle" xml:space="preserve"><value>清晰区域半径</value></data>
+  <data name="KeepEmojiPanelClear" xml:space="preserve"><value>表情面板保持清晰</value></data>
+  <data name="KeepEmojiPanelClearHint" xml:space="preserve"><value>打开表情面板时显示完整的面板。</value></data>
+  <data name="WindowProtectionHotkey" xml:space="preserve"><value>窗口保护快捷键</value></data>
+  <data name="WindowProtectionHotkeyHint" xml:space="preserve"><value>用快捷键开合选定窗口的遮罩。</value></data>
+  <data name="WindowProtectionHotkeyEdit" xml:space="preserve"><value>设置快捷键</value></data>
+  <data name="WindowProtectionHotkeyUnassigned" xml:space="preserve"><value>未设置</value></data>
+  <data name="WindowProtectionHotkeyChoose" xml:space="preserve"><value>选择窗口</value></data>
+  <data name="WindowProtectionHotkeyConfirm" xml:space="preserve"><value>快捷键未启用，请重新确认或更改。</value></data>
+  <data name="WindowProtectionHotkeyPrompt" xml:space="preserve"><value>窗口保护快捷键 · {0}</value></data>
+  <data name="WindowProtectionHotkeyRemove" xml:space="preserve"><value>清除快捷键</value></data>
+  <data name="WindowProtectionHotkeyDuplicate" xml:space="preserve"><value>Curtain 已使用这组快捷键，请选择其他按键。</value></data>
+  <data name="WindowProtectionHotkeyUnavailable" xml:space="preserve"><value>当前无法为此窗口设置快捷键。</value></data>
+  <data name="CustomizeApplication" xml:space="preserve"><value>自定义</value></data>
 </root>

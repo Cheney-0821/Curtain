@@ -36,9 +36,6 @@
   <data name="RestoreScreenButton" xml:space="preserve">
     <value>Restore screen</value>
   </data>
-  <data name="EndAutoProtectionButton" xml:space="preserve">
-    <value>End automatic protection</value>
-  </data>
   <data name="PickerHelp" xml:space="preserve">
     <value>The window is ready to select.</value>
   </data>
@@ -425,7 +422,7 @@
   <data name="ScopeDisplayOffline" xml:space="preserve"><value>{0} (disconnected)</value></data>
   <data name="ScopeSelectedDisplay" xml:space="preserve"><value>Selected display</value></data>
   <data name="ScopeDisplayUnavailable" xml:space="preserve"><value>The selected display is unavailable. Connect it or choose a different protection scope.</value></data>
-  <data name="ScreenHotkeyHint" xml:space="preserve"><value>Toggle full-screen protection or end automatic protection.</value></data>
+  <data name="ScreenHotkeyHint" xml:space="preserve"><value>Toggle full-screen protection.</value></data>
   <data name="HotkeyHint" xml:space="preserve"><value>Press the shortcut to start picking, then click a window to confirm.</value></data>
   <data name="ProtectionAutomationTitle" xml:space="preserve"><value>Automatic protection and shortcuts</value></data>
   <data name="EditHotkey" xml:space="preserve"><value>Edit window picker shortcut</value></data>
@@ -530,4 +527,24 @@
   <data name="ClearRegionCancel" xml:space="preserve"><value>Cancel editing</value></data>
   <data name="ClearRegionSaved" xml:space="preserve"><value>Clear areas saved for this window.</value></data>
   <data name="ClearRegionUnavailable" xml:space="preserve"><value>Open the target window before editing its clear areas.</value></data>
+  <data name="HoverRevealHeader" xml:space="preserve"><value>Reveal on hover</value></data>
+  <data name="HoverRevealHint" xml:space="preserve"><value>Move the pointer over the window to see it clearly. Move away to restore blur.</value></data>
+  <data name="HoverRevealOff" xml:space="preserve"><value>Off</value></data>
+  <data name="HoverRevealWindow" xml:space="preserve"><value>Entire window</value></data>
+  <data name="HoverRevealPointer" xml:space="preserve"><value>Around the pointer</value></data>
+  <data name="AdjustHoverRadius" xml:space="preserve"><value>Adjust range</value></data>
+  <data name="HoverRadiusTitle" xml:space="preserve"><value>Clear area radius</value></data>
+  <data name="KeepEmojiPanelClear" xml:space="preserve"><value>Keep the emoji panel clear</value></data>
+  <data name="KeepEmojiPanelClearHint" xml:space="preserve"><value>See the entire emoji panel when it opens.</value></data>
+  <data name="WindowProtectionHotkey" xml:space="preserve"><value>Window protection shortcut</value></data>
+  <data name="WindowProtectionHotkeyHint" xml:space="preserve"><value>Toggle the overlay on the selected window with a shortcut.</value></data>
+  <data name="WindowProtectionHotkeyEdit" xml:space="preserve"><value>Set shortcut</value></data>
+  <data name="WindowProtectionHotkeyUnassigned" xml:space="preserve"><value>Not set</value></data>
+  <data name="WindowProtectionHotkeyChoose" xml:space="preserve"><value>Choose a window</value></data>
+  <data name="WindowProtectionHotkeyConfirm" xml:space="preserve"><value>Shortcut inactive. Confirm it again or choose a different shortcut.</value></data>
+  <data name="WindowProtectionHotkeyPrompt" xml:space="preserve"><value>Window protection shortcut · {0}</value></data>
+  <data name="WindowProtectionHotkeyRemove" xml:space="preserve"><value>Clear shortcut</value></data>
+  <data name="WindowProtectionHotkeyDuplicate" xml:space="preserve"><value>Curtain already uses this shortcut. Choose a different combination.</value></data>
+  <data name="WindowProtectionHotkeyUnavailable" xml:space="preserve"><value>A shortcut can't be set for this window right now.</value></data>
+  <data name="CustomizeApplication" xml:space="preserve"><value>Customize</value></data>
 </root>

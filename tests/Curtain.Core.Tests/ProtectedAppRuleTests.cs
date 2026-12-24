@@ -29,7 +29,8 @@ internal static class ProtectedAppRuleTests
             {
                 Identity = identity,
                 DisplayName = "Example Chat",
-                CustomProtection = new WindowProtectionSettings(BlurAmount: 2.25, AllowClickThrough: true)
+                CustomProtection = new WindowProtectionSettings(BlurAmount: 2.25, AllowClickThrough: true,
+                    HoverReveal: HoverRevealMode.Pointer, HoverRadius: 160)
             };
 
             Check(identity.IsValid && identity.StableKey.StartsWith("path:", StringComparison.Ordinal),
@@ -55,12 +56,32 @@ internal static class ProtectedAppRuleTests
             var reloaded = new ProtectedAppRuleStore(root).Load();
             Check(reloaded.Rules.Count == 1, "rule survives store reconstruction");
             Check(reloaded.Rules[0].CustomProtection?.AllowClickThrough == true &&
-                  Math.Abs(reloaded.Rules[0].CustomProtection!.BlurAmount - 2.25) < 0.001,
-                "per-application blur and click-through preferences round-trip");
+                  Math.Abs(reloaded.Rules[0].CustomProtection!.BlurAmount - 2.25) < 0.001 &&
+                  reloaded.Rules[0].CustomProtection?.HoverReveal == HoverRevealMode.Pointer &&
+                  reloaded.Rules[0].CustomProtection?.HoverRadius == 160,
+                "per-application blur, click-through and hover preferences round-trip");
+
+            var shortcut = new WindowProtectionShortcut("ExampleWindow", 0,
+                new GlobalHotkeySettings(true, HotkeyModifier.Control, 0x42), RequiresConfirmation: true);
+            Check(reloaded.Rules[0].KeepEmojiPanelClear is null && reloaded.Rules[0].WindowShortcuts is null,
+                "existing application rules do not opt into an emoji exception or shortcut");
+            store.Upsert(saved with
+            {
+                KeepEmojiPanelClear = true, WindowShortcuts =
+                    [shortcut, shortcut with { WindowClass = "examplewindow" }, shortcut with { Slot = 39 }]
+            });
 
             store.Upsert(rule with { DisplayName = "Updated label" });
             Check(store.Snapshot().Count == 1, "upsert by stable identity does not create duplicate rules");
             Check(store.Snapshot()[0].RuleId == saved.RuleId, "upsert preserves the original rule ID");
+            var refreshed = new ProtectedAppRuleStore(root).Load().Rules.Single();
+            Check(refreshed.KeepEmojiPanelClear == true && refreshed.WindowShortcuts?.Single() == shortcut &&
+                shortcut.Matches("EXAMPLEWINDOW", 0) && !shortcut.Matches("ExampleWindow", 1),
+                "remembering a window preserves the emoji preference and its one valid shortcut assignment");
+            store.Upsert(refreshed with { KeepEmojiPanelClear = false, WindowShortcuts = [] });
+            var cleared = new ProtectedAppRuleStore(root).Load().Rules.Single();
+            Check(cleared.KeepEmojiPanelClear == false && cleared.WindowShortcuts is { Count: 0 },
+                "explicit clearing survives a rule reload");
 
             string primary = Path.Combine(root, "protected-apps.json");
             File.WriteAllText(primary, "{ this is deliberately invalid JSON");

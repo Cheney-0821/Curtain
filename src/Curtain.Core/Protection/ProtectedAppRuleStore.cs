@@ -124,6 +124,8 @@ public sealed class ProtectedAppRuleStore
                     Identity = mergedIdentity.Normalize(),
                     RuleId = previous.RuleId,
                     ClearLayouts = normalized.ClearLayouts ?? previous.ClearLayouts,
+                    KeepEmojiPanelClear = normalized.KeepEmojiPanelClear ?? previous.KeepEmojiPanelClear,
+                    WindowShortcuts = normalized.WindowShortcuts ?? previous.WindowShortcuts,
                     CreatedAtUtc = previous.CreatedAtUtc,
                     UpdatedAtUtc = DateTimeOffset.UtcNow
                 };

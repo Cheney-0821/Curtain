@@ -55,6 +55,18 @@ try
     Check(registration.Apply(old), "re-enable registers again");
     registration.Dispose();
     Check(NativeMethods.RegisterHotKey(window, 6001, mods | 0x4000, old.VirtualKey), "dispose releases OS reservation");
+    NativeMethods.UnregisterHotKey(window, 6001);
+    NativeMethods.UnregisterHotKey(window, 6000);
+    using var windowA = new GlobalHotkey(window, 0x1000, alternateId: 0x1001);
+    using var windowB = new GlobalHotkey(window, 0x1002, alternateId: 0x1003);
+    int pressesA = 0, pressesB = 0;
+    windowA.Pressed += () => pressesA++;
+    windowB.Pressed += () => pressesB++;
+    Check(windowA.Apply(old) && windowB.Apply(next) && windowA.Apply(busy) &&
+        windowA.HandleMessage(NativeMethods.WM_HOTKEY, 0x1001) && !windowB.HandleMessage(NativeMethods.WM_HOTKEY, 0x1001) &&
+        !windowA.HandleMessage(NativeMethods.WM_HOTKEY, 0x1002) && windowB.HandleMessage(NativeMethods.WM_HOTKEY, 0x1002) &&
+        pressesA == 1 && pressesB == 1,
+        "per-window registrations use independent active and replacement IDs");
 }
 finally
 {

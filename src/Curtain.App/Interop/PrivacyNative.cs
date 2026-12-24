@@ -44,13 +44,13 @@ internal static class PrivacyNative
     [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
     private static extern bool EnumDisplayDevicesW(string device, uint index, ref DisplayDevice info, uint flags);
 
-    internal static TimeSpan? GetIdleDuration()
+    internal static (uint LastInputTick, TimeSpan Duration)? GetIdleSample()
     {
         var info = new LastInputInfo { Size = (uint)Marshal.SizeOf<LastInputInfo>() };
         if (!GetLastInputInfo(ref info)) return null;
         // Both values use the same 32-bit Windows tick base; unsigned subtraction handles wraparound.
         uint elapsed = unchecked((uint)Environment.TickCount - info.Tick);
-        return TimeSpan.FromMilliseconds(elapsed);
+        return (info.Tick, TimeSpan.FromMilliseconds(elapsed));
     }
 
     internal static IReadOnlyList<ScreenRect> Displays()

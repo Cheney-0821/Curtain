@@ -10,7 +10,7 @@ using Microsoft.UI.Dispatching;
 
 namespace Curtain.App.Services;
 
-internal sealed class CurtainSession : IDisposable
+internal sealed partial class CurtainSession : IDisposable
 {
     private const int PinIntroMs = 1500, PinLeaveDelayMs = 1000;
     private CurtainWindow? _curtain;
@@ -22,19 +22,15 @@ internal sealed class CurtainSession : IDisposable
     private PixelRect _pinRevealBounds;
     private long _pinKeepVisibleUntil;
     private readonly string? _popupClass;
-    private readonly bool _allowUnownedPopup;
-    private nint _coveredPopup;
+    private nint _relatedPopup;
+    private bool _keepEmojiPanelClear;
+    private (nint Handle, string Outcome)? _lastEmojiPanelPlacement;
     private bool _disposed;
     private bool? _lastClosed;
     private bool? _lastAppliedProtectionState;
-    private bool _manualClosed = true;
-    private bool _idleForcedClosed;
     private WindowProtectionSettings _defaults;
     internal WindowProtectionSettings? CustomProtection { get; private set; }
     internal WindowProtectionSettings EffectiveProtection => WindowBlurScale.Resolve(_defaults, CustomProtection);
-    // A temporary per-window choice while this idle-protection cycle remains active.
-    // Null means idle protection has not been overridden for this window.
-    private bool? _idleUserOverrideClosed;
     private Process? _process;
     private string _applicationName = string.Empty;
     internal string SessionId { get; } = Guid.NewGuid().ToString("N");
@@ -44,11 +40,13 @@ internal sealed class CurtainSession : IDisposable
     internal string? RuleId => _ruleId;
     internal Guid? RememberedRuleId => Guid.TryParse(_ruleId, out var id) ? id : null;
     internal int RegionSlot { get; private set; } = -1;
+    internal EmojiPanelKind EmojiPanelProfile { get; }
     internal void AssociateRememberedRule(ProtectedAppRule rule, int slot)
     {
         if (_disposed || (RememberedRuleId == rule.RuleId && RegionSlot == slot)) return;
         _ruleId = rule.RuleId.ToString("N");
         RegionSlot = slot;
+        _keepEmojiPanelClear = rule.KeepEmojiPanelClear == true;
         _curtain?.AssociateRememberedRule(_ruleId);
         var layouts = (rule.ClearLayouts ?? []).Where(layout => string.Equals(
             layout.WindowClass, Target.Identity.ClassName, StringComparison.OrdinalIgnoreCase)).ToArray();
@@ -78,7 +76,6 @@ internal sealed class CurtainSession : IDisposable
         _defaults = defaults;
         CustomProtection = customProtection is null ? null : WindowBlurScale.Normalize(customProtection);
         Target = target;
-        _manualClosed = initiallyClosed;
         Target.SetClosed(initiallyClosed);
         Item = new(this, Localization.LocalizationService.Get("ProtectedApplication"));
         _pinHoverTimer = dispatcher.CreateTimer();
@@ -97,19 +94,13 @@ internal sealed class CurtainSession : IDisposable
             _ = _process.Handle;
             _applicationName = ReadApplicationName(_process);
             string processName = _process.ProcessName;
-            if ((processName.Equals("Weixin", StringComparison.OrdinalIgnoreCase) ||
-                    processName.Equals("WeChat", StringComparison.OrdinalIgnoreCase)) &&
-                target.Identity.ClassName.StartsWith("Qt", StringComparison.Ordinal) &&
-                target.Identity.ClassName.EndsWith("QWindowIcon", StringComparison.Ordinal))
+            EmojiPanelProfile = EmojiPanelRule.IdentifyTarget(processName, target.Identity.ClassName);
+            _popupClass = EmojiPanelProfile switch
             {
-                _popupClass = target.Identity.ClassName[..^"Icon".Length] + "ToolSaveBits";
-                _allowUnownedPopup = true;
-            }
-            else if (processName.Equals("WXWork", StringComparison.OrdinalIgnoreCase) &&
-                target.Identity.ClassName == "WeWorkWindow")
-            {
-                _popupClass = "WeWorkEmotionWindow";
-            }
+                EmojiPanelKind.WeChat => target.Identity.ClassName[..^"Icon".Length] + "ToolSaveBits",
+                EmojiPanelKind.WeCom => "WeWorkEmotionWindow",
+                _ => null
+            };
             stage = "curtain-window-create";
             _curtain = new CurtainWindow(dispatcher, Target.Identity.Handle, Target.Identity.ProcessId,
                 _operationId, SessionId, _ruleId);
@@ -193,11 +184,14 @@ internal sealed class CurtainSession : IDisposable
         _curtain?.OwnsAreaControl(hwnd) == true;
     private bool IsCurrent() => _process is not null && TargetWindow.Matches(Target.Identity, _process);
     internal void Toggle() => SetClosed(!Target.IsClosed);
+    internal bool CanToggleFromShortcut => !_disposed && !IsDestroyed && IsCurrent();
     internal void ConfigureWindowProtection(WindowProtectionSettings? custom, string? operationId = null)
     {
         if (_disposed) return;
         WindowProtectionSettings? previous = CustomProtection;
+        HoverRevealMode previousHover = EffectiveProtection.HoverReveal;
         CustomProtection = custom;
+        if (previousHover != EffectiveProtection.HoverReveal) EndHoverReveal();
         CancelGesture();
         RefreshSafely();
         if (previous != CustomProtection)
@@ -208,14 +202,35 @@ internal sealed class CurtainSession : IDisposable
     }
     internal void SetProtectionDefaults(WindowProtectionSettings defaults)
     {
+        HoverRevealMode previousHover = EffectiveProtection.HoverReveal;
         _defaults = defaults;
+        if (previousHover != EffectiveProtection.HoverReveal) EndHoverReveal();
         if (CustomProtection is null) RefreshSafely();
+    }
+
+    internal void SetEmojiPanelClear(bool enabled)
+    {
+        if (_disposed || _keepEmojiPanelClear == enabled) return;
+        _keepEmojiPanelClear = enabled;
+        RefreshSafely();
+    }
+
+    private void RecordEmojiPanelPlacement(nint panel, string outcome)
+    {
+        (nint Handle, string Outcome)? placement = panel == 0 ? null : (panel, outcome);
+        if (_lastEmojiPanelPlacement == placement) return;
+        _lastEmojiPanelPlacement = placement;
+        CurtainDiagnostics.Write("overlay.emoji-panel.placement",
+            outcome == "LayerRejected" ? CurtainDiagnosticLevel.Warning : CurtainDiagnosticLevel.Information,
+            operationId: _operationId, stage: EmojiPanelProfile.ToString(), reasonCode: outcome,
+            hwnd: Handle.ToInt64(), relatedHwnd: panel.ToInt64(), sessionId: SessionId, ruleId: _ruleId);
     }
 
     internal bool BeginClearRegionEdit(Action<bool> finished)
     {
-        if (IsDestroyed || _idleForcedClosed || _curtain is not { } curtain ||
+        if (IsDestroyed || _curtain is not { } curtain ||
             !IsCurrent() || NativeMethods.GetVisibleBounds(Handle) is not { } bounds) return false;
+        EndHoverReveal();
         CancelGesture();
         NativeMethods.ReturnToNormalZOrder(curtain.Handle);
         if (_pin is { } pin) NativeMethods.ReturnToNormalZOrder(pin.Handle);
@@ -242,49 +257,21 @@ internal sealed class CurtainSession : IDisposable
     internal void ShowProtectionMenu(PixelPoint point, nint pinHandle, Action draw,
         Action<WindowProtectionSettings> configure, Action remove)
     {
-        if (!IsDestroyed && (pinHandle != 0 || Target.IsClosed) && !_idleForcedClosed)
+        if (!IsDestroyed && (pinHandle != 0 || Target.IsClosed))
             _curtain?.ShowProtectionMenu(pinHandle, point, draw, configure, remove);
-    }
-
-    internal void SetIdleForcedClosed(bool active, bool animate = false)
-    {
-        if (_disposed || _idleForcedClosed == active) return;
-        _idleForcedClosed = active;
-        _idleUserOverrideClosed = null;
-        ApplyEffectiveState(animate);
     }
 
     internal void SetClosed(bool closed)
     {
         if (_disposed) return;
-        if (_idleForcedClosed)
-        {
-            // Do not alter the manual state. The user may temporarily reveal
-            // one window without revealing every other auto-protected window.
-            _idleUserOverrideClosed = closed;
-        }
-        else _manualClosed = closed;
-        ApplyEffectiveState(animate: true);
-    }
-
-    internal void ReapplyIdleForcedClosed()
-    {
-        if (_disposed || !_idleForcedClosed || _idleUserOverrideClosed is null) return;
-        _idleUserOverrideClosed = null;
-        ApplyEffectiveState(animate: false);
-    }
-
-    private void ApplyEffectiveState(bool animate)
-    {
+        EndHoverReveal(holdAtPointer: closed);
+        if (Target.IsClosed == closed) return;
         CancelGesture();
-        Target.SetClosed(_idleForcedClosed
-            ? (_idleUserOverrideClosed ?? true)
-            : _manualClosed);
+        Target.SetClosed(closed);
         CurtainDiagnostics.Write("protection.state.changed", operationId: _operationId,
-            stage: _idleForcedClosed ? "idle-protection" : "window-protection",
-            reasonCode: Target.IsClosed ? "Closed" : "Open", hwnd: Target.Identity.Handle,
+            stage: "window-protection", reasonCode: closed ? "Closed" : "Open", hwnd: Target.Identity.Handle,
             targetProcessId: (int)Target.Identity.ProcessId, sessionId: SessionId, ruleId: _ruleId);
-        RefreshSafely(animateVisibilityChange: animate, forceVisibilityUpdate: true);
+        RefreshSafely(animateVisibilityChange: true, forceVisibilityUpdate: true);
     }
     internal void RefreshSafely() => RefreshSafely(animateVisibilityChange: false, forceVisibilityUpdate: false);
 
@@ -315,7 +302,10 @@ internal sealed class CurtainSession : IDisposable
         Item.Update(_applicationName, Target.IsClosed, Target.IsSuspended);
         if (bounds is null)
         {
-            _coveredPopup = 0;
+            _relatedPopup = 0;
+            RecordEmojiPanelPlacement(0, "Inactive");
+            if (_hooks is not null) _hooks.TrackedPopup = 0;
+            EndHoverReveal();
             CancelGesture();
             CancelClearRegionEdit();
             _pinHoverTimer.Stop();
@@ -360,35 +350,46 @@ internal sealed class CurtainSession : IDisposable
             SetPinVisibility(false, default);
             return;
         }
-        var protection = _idleForcedClosed ? new WindowProtectionSettings() : EffectiveProtection;
         var popup = Target.IsClosed && _popupClass is { } popupClass
             ? NativeMethods.FindContainedToolPopup(Handle, bounds.Value, Target.Identity.ProcessId,
-                Target.Identity.ThreadId, popupClass, _allowUnownedPopup)
+                Target.Identity.ThreadId, popupClass, EmojiPanelProfile == EmojiPanelKind.WeChat)
             : null;
-        _coveredPopup = popup?.Handle ?? 0;
+        var clearPanel = Target.IsClosed && !_temporaryRevealSuspended &&
+            _keepEmojiPanelClear && _popupClass is { } panelClass
+            ? NativeMethods.FindClearEmojiPanel(Target.Identity, bounds.Value, panelClass, EmojiPanelProfile, dpi)
+            : null;
+        bool panelInFront = clearPanel is { } panel &&
+            NativeMethods.PositionBetweenOwnerAndPopup(_curtain.Handle, Handle, panel.Handle, bounds.Value, _pin.Handle);
+        if (_keepEmojiPanelClear && !_temporaryRevealSuspended && (clearPanel ?? popup) is { } candidate)
+            RecordEmojiPanelPlacement(candidate.Handle, panelInFront ? "Clear" :
+                clearPanel is null ? "ProfileNotMatched" : "LayerRejected");
+        else
+            RecordEmojiPanelPlacement(0, "Inactive");
+        var relatedPopup = panelInFront ? clearPanel : popup;
+        _relatedPopup = relatedPopup?.Handle ?? 0;
+        if (_hooks is not null) _hooks.TrackedPopup = _relatedPopup;
         bool aboveNormalWindows = false;
         // A local clear region can open the popup even when global click-through is off.
-        if (Target.IsClosed && _popupClass is not null)
+        if (Target.IsClosed && _popupClass is not null && !panelInFront)
         {
             nint foreground = NativeMethods.GetForegroundWindow();
             if (foreground == Handle || foreground == popup?.Handle)
                 aboveNormalWindows = NativeMethods.KeepAboveNormalWindows(_curtain.Handle, _pin.Handle);
         }
-        bool positioned = aboveNormalWindows
+        bool positioned = panelInFront || (aboveNormalWindows
             ? NativeMethods.PositionGeometry(_curtain.Handle, bounds.Value, showWindow: false)
-            : NativeMethods.PositionAbove(_curtain.Handle, popup?.Handle ?? Handle, bounds.Value, showWindow: false);
+            : NativeMethods.PositionAbove(_curtain.Handle, popup?.Handle ?? Handle, bounds.Value, showWindow: false));
         if (!positioned)
             CurtainDiagnostics.Write("overlay.position.failed", CurtainDiagnosticLevel.Warning,
                 operationId: _operationId, stage: "position-above-target", reasonCode: "PositionAboveFailed",
                 hwnd: _curtain.Handle.ToInt64(), targetProcessId: (int)Target.Identity.ProcessId,
                 errorCode: Marshal.GetLastPInvokeError(), sessionId: SessionId, ruleId: _ruleId);
         _curtain.SetTargetMaximized(NativeMethods.IsZoomed(Handle));
-        var coveredArea = popup?.Bounds;
-        _curtain.AllowClearRegions(!_idleForcedClosed, coveredArea is { } area
+        _curtain.AllowClearRegions(true, relatedPopup?.Bounds is { } area
             ? new PixelRect(area.Left - bounds.Value.Left, area.Top - bounds.Value.Top,
                 area.Right - bounds.Value.Left, area.Bottom - bounds.Value.Top)
             : null);
-        _curtain.ConfigureWorkingProtection(protection);
+        _curtain.ConfigureWorkingProtection(EffectiveProtection);
         if (aboveNormalWindows)
             NativeMethods.PositionGeometry(_pin.Handle, placement.Bounds, showWindow: !placement.IsInside);
         else
@@ -464,7 +465,7 @@ internal sealed class CurtainSession : IDisposable
     private void OnPressed(PixelPoint point)
     {
         if (_disposed || !Target.IsClosed || !IsCurrent() ||
-            (_coveredPopup != 0 && NativeMethods.GetForegroundWindow() == _coveredPopup)) return;
+            (_relatedPopup != 0 && NativeMethods.GetForegroundWindow() == _relatedPopup)) return;
         bool accepted = NativeMethods.SetForegroundWindow(Handle);
         RefreshSafely();
         bool activated = NativeMethods.GetForegroundWindow() == Handle;

@@ -16,11 +16,13 @@ namespace Curtain.App;
 
 public sealed partial class MainWindow : Window
 {
+    private const int DefaultWindowWidth = 840, DefaultWindowHeight = 720;
+    private const int MinimumWindowWidth = 700, MinimumWindowHeight = 600;
     private readonly System.Collections.ObjectModel.ObservableCollection<ProtectedApplicationItem> _applications = new();
     private readonly CurtainManager _manager;
     private readonly ScreenPrivacyManager _screenPrivacy;
     private readonly IdleProtectionMonitor _idleMonitor;
-    private AutoProtectionScope? _idleScope;
+    private bool _automaticScreenProtectionActive;
     private IReadOnlyList<ScreenRect> _connectedDisplays = [];
     private readonly Dictionary<string, string?> _displayNames = new(StringComparer.OrdinalIgnoreCase);
     private bool _idleDisplayUnavailable;
@@ -51,6 +53,7 @@ public sealed partial class MainWindow : Window
     private DispatcherQueueTimer? _protectionSaveTimer;
     private string? _pendingProtectionOperationId;
     private CurtainSession? _regionEditor;
+    private ContentDialog? _applicationSettingsDialog;
 
     public MainWindow()
     {
@@ -113,13 +116,10 @@ public sealed partial class MainWindow : Window
         _picker.PreviewChanged += OnPickerPreviewChanged;
         _picker.Finished += OnPickFinished;
         _picker.HandoffCompleted += OnPickerHandoffCompleted;
-        _appRuleBinder.Start();
-
         _messageHost = new(handle);
         _messageHost.Message += OnWindowMessage;
         _messageHost.AfterMessage += OnAfterWindowMessage;
-        double windowScale = NativeMethods.GetDpiForWindow(handle) / 96d;
-        AppWindow.Resize(new global::Windows.Graphics.SizeInt32((int)(700 * windowScale), (int)(600 * windowScale)));
+        ResizeInitialWindow(handle);
         _privacyHotkey = new(handle, PrivacyHotkeyId);
         _privacyHotkey.Pressed += OnPrivacyHotkey;
         _hotkey = new(handle);
@@ -161,6 +161,7 @@ public sealed partial class MainWindow : Window
             Localized.SetText(SettingsStatusText, "SettingsReadFailed");
             SaveSettings();
         }
+        _appRuleBinder.Start();
         Navigation.SelectedItem = HomeItem;
         UpdateSummary();
         SaveSettings(); // Rewrite any older settings without session-only window rules.
@@ -168,10 +169,7 @@ public sealed partial class MainWindow : Window
             MarkUpdateReady(ready);
         StartAutomaticUpdateTimer(initial: true);
         _idleMonitor = new(DispatcherQueue, () => _settings.AutoProtection,
-            () => _idleScope.HasValue, ActivateIdleProtection,
-            RefreshScreenTargets,
-            () => { if (_idleScope == AutoProtectionScope.AddedWindows)
-                _manager.ReapplyIdleForcedClosed(); });
+            () => _automaticScreenProtectionActive, ActivateIdleProtection, RefreshScreenTargets);
         DiagnosticsPageControl.Configure(_settings.DiagnosticsEnabled, _settings.IncludeRawEtw,
             (enabled, includeRawEtw) =>
             {
@@ -215,16 +213,40 @@ public sealed partial class MainWindow : Window
         else if (message == 0x0016 && wParam == 0) _allowClose = false; // WM_ENDSESSION cancelled
         if (_privacyHotkey.HandleMessage(message, wParam)) return;
         if (_hotkey.HandleMessage(message, wParam)) return;
+        if (DispatchWindowShortcut(message, wParam, lParam)) return;
         if (_tray.HandleMessage(message, wParam, lParam)) return;
+    }
+
+    private void ResizeInitialWindow(nint hwnd)
+    {
+        double scale = Math.Max(96u, NativeMethods.GetDpiForWindow(hwnd)) / 96d;
+        int width = (int)Math.Ceiling(DefaultWindowWidth * scale);
+        int height = (int)Math.Ceiling(DefaultWindowHeight * scale);
+        var workArea = NativeMethods.GetMonitorBounds(hwnd, default).Work;
+        if (!workArea.IsValid)
+        {
+            AppWindow.Resize(new global::Windows.Graphics.SizeInt32(width, height));
+            return;
+        }
+        width = Math.Min(width, workArea.Width);
+        height = Math.Min(height, workArea.Height);
+        var position = AppWindow.Position;
+        AppWindow.MoveAndResize(new global::Windows.Graphics.RectInt32(
+            Math.Clamp(position.X, workArea.Left, workArea.Right - width),
+            Math.Clamp(position.Y, workArea.Top, workArea.Bottom - height), width, height));
     }
 
     private void OnAfterWindowMessage(uint message, nint wParam, nint lParam)
     {
         if (message == 0x0024 && lParam != 0) // WM_GETMINMAXINFO, after Windows sets its defaults.
         {
-            double scale = NativeMethods.GetDpiForWindow(WindowNative.GetWindowHandle(this)) / 96d;
-            System.Runtime.InteropServices.Marshal.WriteInt32(lParam, 24, (int)Math.Ceiling(700 * scale));
-            System.Runtime.InteropServices.Marshal.WriteInt32(lParam, 28, (int)Math.Ceiling(600 * scale));
+            nint hwnd = WindowNative.GetWindowHandle(this);
+            double scale = Math.Max(96u, NativeMethods.GetDpiForWindow(hwnd)) / 96d;
+            var workArea = NativeMethods.GetMonitorBounds(hwnd, default).Work;
+            int width = (int)Math.Ceiling(MinimumWindowWidth * scale);
+            int height = (int)Math.Ceiling(MinimumWindowHeight * scale);
+            System.Runtime.InteropServices.Marshal.WriteInt32(lParam, 24, workArea.IsValid ? Math.Min(width, workArea.Width) : width);
+            System.Runtime.InteropServices.Marshal.WriteInt32(lParam, 28, workArea.IsValid ? Math.Min(height, workArea.Height) : height);
         }
         else if (message == 0x0214 && lParam != 0) // WM_SIZING
         {
@@ -276,7 +298,6 @@ public sealed partial class MainWindow : Window
         Localized.SetAutomationName(PickButton, "AddWindowButton");
         ScreenPrivacyButton.Content = LocalizationService.Get("ProtectScreenButton");
         Localized.SetAutomationName(ScreenPrivacyButton, "ProtectScreenButton");
-        Localized.SetContent(ResumeAutoButton, "EndAutoProtectionButton");
         Localized.SetText(CandidateText, "PickerHelp");
         Localized.SetTitle(BulkActionsItem, "BulkActions");
         Localized.SetContent(ProtectAllMenuItem, "ProtectAll");
@@ -350,6 +371,19 @@ public sealed partial class MainWindow : Window
         if (sender is not Button button) return;
         Localized.SetContent(button, "RemoveProtection");
         Localized.SetAutomationName(button, "RemoveProtection");
+    }
+
+    private void OnCustomizeButtonLoaded(object sender, RoutedEventArgs args)
+    {
+        if (sender is not Button button) return;
+        Localized.SetContent(button, "CustomizeApplication");
+        Localized.SetAutomationName(button, "CustomizeApplication");
+    }
+
+    private void OnApplicationRowPrepared(ItemsRepeater sender, ItemsRepeaterElementPreparedEventArgs args)
+    {
+        if (!_disposed && (uint)args.Index < (uint)_applications.Count)
+            _applications[args.Index].LoadIcon();
     }
 
     private void UpdateWindowTitle() => Title = LocalizationService.Get("WindowTitle");
@@ -466,7 +500,7 @@ public sealed partial class MainWindow : Window
 
     private void StartPicker()
     {
-        if (_picker.IsActive) return;
+        if (_picker.IsActive || _applicationSettingsDialog is not null) return;
         CancelRegionEditor();
         string operationId = CurtainDiagnostics.NewOperationId();
         CurtainDiagnostics.Write("ui.command.started", operationId: operationId,
@@ -545,6 +579,8 @@ public sealed partial class MainWindow : Window
         return (rule.ClearLayouts ?? []).Where(layout => string.Equals(
                 layout.WindowClass, windowClass, StringComparison.OrdinalIgnoreCase))
             .Select(layout => layout.Slot).Order()
+            .Concat((rule.WindowShortcuts ?? []).Where(shortcut => string.Equals(
+                shortcut.WindowClass, windowClass, StringComparison.OrdinalIgnoreCase)).Select(shortcut => shortcut.Slot).Order())
             .Concat(Enumerable.Range(0, WindowClearLayout.MaxLayouts))
             .FirstOrDefault(slot => !used.Contains(slot), -1);
     }
@@ -571,6 +607,7 @@ public sealed partial class MainWindow : Window
         if (_disposed) return;
         _appRuleBinder?.RefreshBindings();
         var rules = (_appRuleBinder?.Rules ?? []).ToDictionary(rule => "rule:" + rule.RuleId.ToString("N"));
+        RefreshWindowShortcuts(rules.Values);
         var groups = _manager.Windows.GroupBy(item => item.Session.RememberedRuleId is { } ruleId
                 ? "rule:" + ruleId.ToString("N")
                 : ApplicationIdentityReader.TryRead((nint)item.Session.Target.Identity.Handle).Identity?.StableKey
@@ -595,10 +632,9 @@ public sealed partial class MainWindow : Window
         bool hasWindows = _manager.Windows.Count > 0;
         ProtectAllMenuItem.IsEnabled = hasWindows && !_picker.IsActive;
         PauseAllMenuItem.IsEnabled = hasWindows && !_picker.IsActive;
-        WindowList.IsEnabled = !_picker.IsActive;
+        WindowList.IsHitTestVisible = !_picker.IsActive;
         PickButton.IsEnabled = !_picker.IsActive;
         EmptyText.Visibility = _applications.Count > 0 ? Visibility.Collapsed : Visibility.Visible;
-        WindowList.MinHeight = _applications.Count > 0 ? 112 : 0;
     }
 
     private void OnNotice(string key)
@@ -613,7 +649,6 @@ public sealed partial class MainWindow : Window
         sender.Visibility = Visibility.Collapsed;
 
     private void OnScreenPrivacyClick(SplitButton sender, SplitButtonClickEventArgs e) => ToggleManualScreen();
-    private void OnResumeAutoClick(object sender, RoutedEventArgs e) => ResumeAutomaticProtection();
     private void OnResumeScreenRequested() => ResumeScreen();
 
     private void OnPrivacyHotkey()
@@ -627,7 +662,6 @@ public sealed partial class MainWindow : Window
         if (_disposed || _editingHotkey) return;
         CurtainDiagnostics.Write("fullscreen.toggle.requested", stage: "input-dispatch", reasonCode: inputSource);
         if (_screenPrivacy.IsActive) { ResumeScreen(); return; }
-        if (_idleScope.HasValue) { ResumeAutomaticProtection(); return; }
         ToggleManualScreen();
     }
 
@@ -638,7 +672,7 @@ public sealed partial class MainWindow : Window
         {
             CancelRegionEditor();
             _picker.Cancel();
-            if (!_screenPrivacy.Enable(_settings.ManualScreenTarget)) OnNotice("ScopeDisplayUnavailable");
+            if (!EnableScreenProtection(_settings.ManualScreenTarget)) OnNotice("ScopeDisplayUnavailable");
             UpdateScreenButtons();
         }
         catch (Exception ex)
@@ -650,65 +684,71 @@ public sealed partial class MainWindow : Window
     }
     private void ResumeScreen()
     {
-        ResumeAutomaticProtection();
+        if (_automaticScreenProtectionActive)
+        {
+            _automaticScreenProtectionActive = false;
+            _idleMonitor.ResetAfterResume();
+            CurtainRuntimeStatus.SetAutoProtection(_settings.AutoProtection.Enabled,
+                _settings.AutoProtection.IdleMinutes, _settings.AutoProtection.Scope.ToString(), active: false);
+            CurtainDiagnostics.Write("idle.protection.resumed", stage: "idle-resume",
+                reasonCode: nameof(AutoProtectionScope.AllDisplays));
+        }
         if (_screenPrivacy.IsActive) _screenPrivacy.Disable();
         UpdateScreenButtons();
     }
-    private void ActivateIdleProtection(AutoProtectionScope scope)
+    private bool ActivateIdleProtection(AutoProtectionScope scope)
     {
-        if (_idleScope.HasValue || _screenPrivacy.IsActive || !_settings.AutoProtection.Enabled) return;
-        if (scope == AutoProtectionScope.AddedWindows && !_manager.HasWindows) return;
+        if (_screenPrivacy.IsActive || !_settings.AutoProtection.Enabled) return false;
+        if (scope == AutoProtectionScope.AddedWindows && !_manager.HasWindows) return false;
         try
         {
             CancelRegionEditor();
-            if (scope == AutoProtectionScope.AllDisplays)
+            _picker.Cancel();
+            if (scope == AutoProtectionScope.AddedWindows)
+                _manager.SetAllClosed(true);
+            else
             {
                 var target = _settings.AutoProtection.DisplayTarget ?? new();
                 if (!_connectedDisplays.Any(d => target.Includes(d.IsPrimary, d.DeviceId)))
                 {
                     if (!_idleDisplayUnavailable) OnNotice("ScopeDisplayUnavailable");
                     _idleDisplayUnavailable = true;
-                    return;
+                    return false;
                 }
-                if (!_screenPrivacy.Enable(target, animate: false)) return;
+                if (!EnableScreenProtection(target, animate: false)) return false;
+                _automaticScreenProtectionActive = true;
+                UpdateScreenButtons();
             }
-            else _manager.SetIdleForcedClosed(true, animate: false);
             _idleDisplayUnavailable = false;
-            _idleScope = scope;
             CurtainRuntimeStatus.SetAutoProtection(_settings.AutoProtection.Enabled,
-                _settings.AutoProtection.IdleMinutes, scope.ToString(), active: true);
+                _settings.AutoProtection.IdleMinutes, scope.ToString(), active: _automaticScreenProtectionActive);
             CurtainDiagnostics.Write("idle.protection.activated", stage: "idle-activation", reasonCode: scope.ToString());
-            UpdateScreenButtons();
+            return true;
         }
         catch (Exception ex)
         {
             CurtainDiagnostics.WriteException("idle.protection.activation-failed", ex,
                 stage: "idle-activation", reasonCode: "ProtectionStartFailed");
             OnNotice("AutoProtectionStartFailed");
+            return false;
         }
-    }
-    private void ResumeAutomaticProtection()
-    {
-        if (!_idleScope.HasValue) return;
-        _idleMonitor.ResetAfterResume();
-        string previousScope = _idleScope.Value.ToString();
-        if (_idleScope == AutoProtectionScope.AddedWindows) _manager.SetIdleForcedClosed(false, animate: true);
-        else _screenPrivacy.Disable();
-        _idleScope = null;
-        CurtainRuntimeStatus.SetAutoProtection(_settings.AutoProtection.Enabled,
-            _settings.AutoProtection.IdleMinutes, _settings.AutoProtection.Scope.ToString(), active: false);
-        CurtainDiagnostics.Write("idle.protection.resumed", stage: "idle-resume", reasonCode: previousScope);
-        UpdateScreenButtons();
     }
     private void UpdateScreenButtons()
     {
+        _manager.SetTemporaryRevealSuspended(_screenPrivacy.IsActive);
         string label = LocalizationService.Get(_screenPrivacy.IsActive ? "RestoreScreenButton" : "ProtectScreenButton");
         ScreenPrivacyButton.Content = label;
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(ScreenPrivacyButton, label);
         var option = GetScreenTargets(_settings.ManualScreenTarget).FirstOrDefault(choice =>
             SameScreenTarget(choice.Target, _settings.ManualScreenTarget));
         ToolTipService.SetToolTip(ScreenPrivacyButton, _screenPrivacy.IsActive ? label : option?.Label);
-        ResumeAutoButton.Visibility = _idleScope.HasValue ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private bool EnableScreenProtection(ScreenProtectionTarget target, bool animate = true)
+    {
+        _manager.SetTemporaryRevealSuspended(true);
+        try { return _screenPrivacy.Enable(target, animate); }
+        finally { _manager.SetTemporaryRevealSuspended(_screenPrivacy.IsActive); }
     }
 
     private void OnAutoProtectionChanged(object sender, RoutedEventArgs e) => SaveAutoProtectionFromControls();
@@ -735,11 +775,11 @@ public sealed partial class MainWindow : Window
         if (old.AutoProtection.Scope != auto.Scope)
             CurtainDiagnostics.Write("settings.preference.changed", operationId: operationId,
                 stage: "AutoProtection.Scope", reasonCode: auto.Scope.ToString());
-        CurtainRuntimeStatus.SetAutoProtection(auto.Enabled, auto.IdleMinutes, auto.Scope.ToString(), _idleScope.HasValue);
+        CurtainRuntimeStatus.SetAutoProtection(auto.Enabled, auto.IdleMinutes, auto.Scope.ToString(), _automaticScreenProtectionActive);
         _idleDisplayUnavailable = false;
-        if (!auto.Enabled || (_idleScope.HasValue && (_idleScope.Value != auto.Scope ||
-            !SameScreenTarget(old.AutoProtection.DisplayTarget ?? new(), auto.DisplayTarget ?? new()))))
-            ResumeAutomaticProtection();
+        if (_automaticScreenProtectionActive && (!auto.Enabled || auto.Scope != AutoProtectionScope.AllDisplays ||
+            !SameScreenTarget(old.AutoProtection.DisplayTarget ?? new(), auto.DisplayTarget ?? new())))
+            ResumeScreen();
         UpdateAutoProtectionEnabledControls();
     }
     private void ApplyAutoProtectionControls()
@@ -818,13 +858,52 @@ public sealed partial class MainWindow : Window
         if (sessions.Length == 0) return;
         foreach (var session in sessions)
             session.ConfigureWindowProtection(value, operationId);
+        _manager.RefreshHoverTimer();
         _appRuleBinder?.UpdateWindowProtection((nint)sessions[0].Target.Identity.Handle, value,
             operationId, sessions[0].SessionId);
     }
 
-    private void OnWindowSettingsLoaded(object sender, RoutedEventArgs args)
+    private async void OnCustomizeApplicationClick(object sender, RoutedEventArgs args)
     {
-        if (sender is not CommunityToolkit.WinUI.Controls.SettingsExpander expander || expander.Tag is not ProtectedApplicationItem app) return;
+        if (_disposed || _picker.IsActive || _editingHotkey || _applicationSettingsDialog is not null ||
+            sender is not Button { Tag: ProtectedApplicationItem app } || !app.CanCustomize) return;
+        while (await ShowApplicationSettingsAsync(app) is { } shortcutTarget)
+        {
+            await EditWindowShortcutAsync(app, shortcutTarget);
+            if (_disposed || _picker.IsActive || !_applications.Contains(app) || !app.CanCustomize) break;
+        }
+    }
+
+    private async Task<CurtainSession?> ShowApplicationSettingsAsync(ProtectedApplicationItem app)
+    {
+        if (_disposed || _applicationSettingsDialog is not null) return null;
+        var settings = new StackPanel { Spacing = 4 };
+        var rootSize = Content.XamlRoot.Size;
+        var scroll = new ScrollViewer
+        {
+            Width = Math.Clamp(rootSize.Width - 112, 320, 540),
+            MaxHeight = Math.Clamp(rootSize.Height - 180, 140, 508),
+            HorizontalScrollMode = ScrollMode.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            Content = settings
+        };
+        var dialog = new ContentDialog
+        {
+            XamlRoot = Content.XamlRoot,
+            Title = app.Title,
+            Tag = app,
+            Content = scroll,
+            CloseButtonText = LocalizationService.Get("WorkingDone")
+        };
+        dialog.Resources["ContentDialogMaxWidth"] = 600d;
+        void AddCard(CommunityToolkit.WinUI.Controls.SettingsCard card)
+        {
+            card.Resources["SettingsCardWrapThreshold"] = 0d;
+            card.Resources["SettingsCardWrapNoIconThreshold"] = 0d;
+            settings.Children.Add(card);
+        }
+        CurtainSession? shortcutTarget = null;
+        CurtainSession? drawTarget = null;
         var follow = new CheckBox { MinWidth = 0, HorizontalAlignment = HorizontalAlignment.Right };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(follow, LocalizationService.Get("FollowGlobalProtection"));
         var followCard = new CommunityToolkit.WinUI.Controls.SettingsCard
@@ -835,6 +914,12 @@ public sealed partial class MainWindow : Window
         };
         var editor = new WindowProtectionControl(app.ProtectionOptions);
         var editorCards = editor.TakeSettingsCards();
+        var emojiCard = CreateEmojiPanelCard(app, out var refreshEmojiCard);
+        var shortcutCard = CreateWindowShortcutCard(app, session =>
+        {
+            shortcutTarget = session;
+            dialog.Hide();
+        }, out var refreshShortcutCard);
         bool applying = false;
         void Refresh()
         {
@@ -847,6 +932,8 @@ public sealed partial class MainWindow : Window
                 editor.SetSettings(app.ProtectionOptions);
                 follow.IsEnabled = app.HasWindows;
                 editor.SetEditable(app.HasWindows && !usesGlobal);
+                refreshEmojiCard();
+                refreshShortcutCard();
             }
             finally { applying = false; }
         }
@@ -861,7 +948,7 @@ public sealed partial class MainWindow : Window
             finally { applying = false; }
             DispatcherQueue.TryEnqueue(() =>
             {
-                if (expander.IsLoaded && ReferenceEquals(expander.Tag, app)) Refresh();
+                if (ReferenceEquals(_applicationSettingsDialog, dialog)) Refresh();
             });
         }
         follow.Checked += (_, _) => ConfigureFollow();
@@ -874,18 +961,89 @@ public sealed partial class MainWindow : Window
             }
         };
         System.ComponentModel.PropertyChangedEventHandler changed = (_, e) =>
-        { if (e.PropertyName is nameof(ProtectedWindowItem.ProtectionOptions) or nameof(ProtectedWindowItem.UsesGlobal)) Refresh(); };
+        { if (e.PropertyName is nameof(ProtectedApplicationItem.ProtectionOptions)) Refresh(); };
         app.PropertyChanged += changed;
-        RoutedEventHandler? unloaded = null;
-        unloaded = (_, _) => { app.PropertyChanged -= changed; expander.Unloaded -= unloaded; };
-        expander.Unloaded += unloaded;
-        expander.Items.Clear(); expander.Items.Add(followCard);
-        foreach (var card in editorCards) expander.Items.Add(card);
-        expander.Items.Add(CreateClearRegionCard(app));
-        Refresh();
+        AddCard(followCard);
+        foreach (var card in editorCards) AddCard(card);
+        AddCard(CreateClearRegionCard(app, session =>
+        {
+            drawTarget = session;
+            dialog.Hide();
+        }));
+        AddCard(emojiCard);
+        AddCard(shortcutCard);
+        dialog.Opened += (_, _) => CurtainDiagnostics.Write("ui.application-settings.opened",
+            stage: "application-settings", ruleId: app.RuleId?.ToString("N"));
+        _applicationSettingsDialog = dialog;
+        try
+        {
+            Refresh();
+            await dialog.ShowAsync();
+        }
+        finally
+        {
+            app.PropertyChanged -= changed;
+            _applicationSettingsDialog = null;
+        }
+        if (_disposed || !_applications.Contains(app)) return null;
+        if (drawTarget is { IsDestroyed: false }) StartRegionEditor(drawTarget);
+        return shortcutTarget;
     }
 
-    private CommunityToolkit.WinUI.Controls.SettingsCard CreateClearRegionCard(ProtectedApplicationItem app)
+    private CommunityToolkit.WinUI.Controls.SettingsCard CreateEmojiPanelCard(ProtectedApplicationItem app,
+        out Action refresh)
+    {
+        var toggle = new ToggleSwitch { MinWidth = 0 };
+        var header = new TextBlock();
+        var hint = new TextBlock { TextWrapping = TextWrapping.Wrap };
+        Localized.SetText(header, "KeepEmojiPanelClear");
+        Localized.SetText(hint, "KeepEmojiPanelClearHint");
+        Localized.SetAutomationName(toggle, "KeepEmojiPanelClear");
+        var card = new CommunityToolkit.WinUI.Controls.SettingsCard
+        {
+            Header = header, Description = hint, Content = toggle,
+            HeaderIcon = new FontIcon { Glyph = "\uE76E", FontSize = 20 }
+        };
+        bool applying = false;
+        void RefreshCard()
+        {
+            applying = true;
+            try
+            {
+                var rule = app.Rule;
+                bool supported = app.Members.Any(item => item.Session.EmojiPanelProfile != EmojiPanelKind.None);
+                card.Visibility = supported || (!app.HasWindows && rule?.KeepEmojiPanelClear is not null)
+                    ? Visibility.Visible : Visibility.Collapsed;
+                toggle.IsEnabled = rule is not null;
+                toggle.IsOn = rule?.KeepEmojiPanelClear == true;
+                toggle.OnContent = LocalizationService.Get("ToggleOn");
+                toggle.OffContent = LocalizationService.Get("ToggleOff");
+            }
+            finally { applying = false; }
+        }
+        toggle.Toggled += (_, _) =>
+        {
+            if (applying || app.RuleId is not { } ruleId) return;
+            bool enabled = toggle.IsOn;
+            if (_appRuleBinder?.UpdateRule(ruleId, rule => rule with { KeepEmojiPanelClear = enabled }) != true)
+            {
+                CurtainDiagnostics.Write("settings.emoji-panel.changed", CurtainDiagnosticLevel.Warning,
+                    stage: "save", reasonCode: "SaveFailed", ruleId: ruleId.ToString("N"));
+                RefreshCard();
+                OnNotice("SettingsSaveFailed");
+                return;
+            }
+            CurtainDiagnostics.Write("settings.emoji-panel.changed", stage: "save",
+                reasonCode: enabled ? "Enabled" : "Disabled", ruleId: ruleId.ToString("N"));
+            foreach (var item in app.Members.ToArray()) item.Session.SetEmojiPanelClear(enabled);
+            UpdateSummary();
+        };
+        refresh = RefreshCard;
+        return card;
+    }
+
+    private CommunityToolkit.WinUI.Controls.SettingsCard CreateClearRegionCard(ProtectedApplicationItem app,
+        Action<CurtainSession> select)
     {
         var button = new Button();
         button.SetBinding(Control.IsEnabledProperty, new Microsoft.UI.Xaml.Data.Binding
@@ -904,35 +1062,41 @@ public sealed partial class MainWindow : Window
             Description = description,
             Content = button
         };
-        button.Click += (_, _) =>
-        {
-            var sessions = app.Members.Select(member => member.Session).Where(session => !session.IsDestroyed).ToArray();
-            if (sessions.Length == 1)
-            {
-                StartRegionEditor(sessions[0]);
-                return;
-            }
-            var menu = new MenuFlyout();
-            for (int index = 0; index < sessions.Length; index++)
-            {
-                CurtainSession session = sessions[index];
-                string title = NativeMethods.TitleOf((nint)session.Target.Identity.Handle);
-                var option = new MenuFlyoutItem
-                {
-                    Text = LocalizationService.Get("ClearRegionWindowOption", index + 1,
-                        string.IsNullOrWhiteSpace(title) ? session.Item.Title : title)
-                };
-                option.Click += (_, _) => DispatcherQueue.TryEnqueue(() => StartRegionEditor(session));
-                menu.Items.Add(option);
-            }
-            if (menu.Items.Count > 0) menu.ShowAt(button);
-        };
+        button.Click += (_, _) => SelectApplicationWindow(button, app, select);
         return card;
+    }
+
+    private void SelectApplicationWindow(Button button, ProtectedApplicationItem app, Action<CurtainSession> select)
+    {
+        var sessions = app.Members.Select(member => member.Session).Where(session => !session.IsDestroyed).ToArray();
+        if (sessions.Length == 1)
+        {
+            select(sessions[0]);
+            return;
+        }
+        var menu = new MenuFlyout();
+        for (int index = 0; index < sessions.Length; index++)
+        {
+            CurtainSession session = sessions[index];
+            var option = new MenuFlyoutItem
+            {
+                Text = LocalizationService.Get("ClearRegionWindowOption", index + 1, WindowChoiceTitle(session))
+            };
+            option.Click += (_, _) => DispatcherQueue.TryEnqueue(() => select(session));
+            menu.Items.Add(option);
+        }
+        if (menu.Items.Count > 0) menu.ShowAt(button);
+    }
+
+    private static string WindowChoiceTitle(CurtainSession session)
+    {
+        string title = NativeMethods.TitleOf((nint)session.Target.Identity.Handle);
+        return string.IsNullOrWhiteSpace(title) ? session.Item.Title : title;
     }
 
     private void OnProtectionMenuRequested(CurtainSession session, PixelPoint point, nint pinHandle)
     {
-        if (_disposed || _picker.IsActive || _screenPrivacy.IsActive || _idleScope.HasValue) return;
+        if (_disposed || _picker.IsActive || _screenPrivacy.IsActive) return;
         var app = _applications.FirstOrDefault(item => item.Members.Contains(session.Item));
         if (app is null) return;
         session.ShowProtectionMenu(point, pinHandle, () => StartRegionEditor(session),
@@ -949,7 +1113,7 @@ public sealed partial class MainWindow : Window
 
     private void StartRegionEditor(CurtainSession session)
     {
-        if (_picker.IsActive || _screenPrivacy.IsActive || _idleScope.HasValue) return;
+        if (_picker.IsActive || _screenPrivacy.IsActive) return;
         CancelRegionEditor();
         _regionEditor = session;
         if (session.BeginClearRegionEdit(_ =>
@@ -969,7 +1133,7 @@ public sealed partial class MainWindow : Window
 
     private void OnRowDetach(object sender, RoutedEventArgs e)
     {
-        if ((sender as FrameworkElement)?.Tag is not ProtectedApplicationItem app) return;
+        if (_picker.IsActive || (sender as FrameworkElement)?.Tag is not ProtectedApplicationItem app) return;
         RemoveApplicationProtection(app);
     }
 
@@ -980,6 +1144,7 @@ public sealed partial class MainWindow : Window
             OnNotice("RemoveApplicationProtectionFailed");
             return;
         }
+        if (_applicationSettingsDialog is { } dialog && ReferenceEquals(dialog.Tag, app)) dialog.Hide();
         foreach (var item in app.Members.ToArray()) _manager.Detach(item);
         UpdateSummary();
     }
@@ -1332,6 +1497,7 @@ public sealed partial class MainWindow : Window
             SaveSettings(operationId);
         }
         _disposed = true;
+        _applicationSettingsDialog?.Hide();
         if (_appRuleBinder is not null) _appRuleBinder.RulesChanged -= UpdateSummary;
         _appRuleBinder?.Dispose();
         _appRuleBinder = null;
@@ -1354,6 +1520,7 @@ public sealed partial class MainWindow : Window
         _picker.Finished -= OnPickFinished;
         _picker.HandoffCompleted -= OnPickerHandoffCompleted;
         _picker.Dispose();
+        ClearWindowShortcuts();
         _hotkey.Pressed -= StartPickerFromHotkey;
         _hotkey.Dispose();
         _tray.OpenRequested -= ShowFromTray;

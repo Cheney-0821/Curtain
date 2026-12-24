@@ -369,6 +369,44 @@ Check(System.Text.Json.JsonSerializer.Deserialize<WindowProtectionSettings>(prof
     "light preference survives serialized strong selection");
 Check(WindowBlurScale.Normalize(double.NaN) == 20 && WindowBlurScale.Normalize(-1) == 0,
     "invalid blur values normalized safely");
+var hoverDefaults = mediumPreference with { HoverReveal = HoverRevealMode.Pointer, HoverRadius = 144 };
+Check(WindowBlurScale.Normalize(hoverDefaults) == hoverDefaults &&
+    WindowBlurScale.Resolve(hoverDefaults, customPreference) == customPreference &&
+    WindowBlurScale.Resolve(hoverDefaults, null) == hoverDefaults,
+    "hover mode and radius follow global protection unless the application overrides them");
+var previousProfile = System.Text.Json.JsonSerializer.Deserialize<WindowProtectionSettings>(
+    """{"BlurAmount":10,"AllowClickThrough":false,"GentleAmount":1.5}""")!;
+Check(previousProfile.HoverReveal == HoverRevealMode.Off &&
+    previousProfile.HoverRadius == WindowProtectionSettings.DefaultHoverRadius &&
+    WindowBlurScale.Normalize(previousProfile with { HoverReveal = (HoverRevealMode)7 }).HoverReveal == HoverRevealMode.Off,
+    "older profiles and unknown hover modes preserve the safe defaults");
+Check(WindowBlurScale.Normalize(hoverDefaults with { HoverRadius = -1 }).HoverRadius ==
+      WindowProtectionSettings.MinimumHoverRadius &&
+      WindowBlurScale.Normalize(hoverDefaults with { HoverRadius = int.MaxValue }).HoverRadius ==
+      WindowProtectionSettings.MaximumHoverRadius,
+    "saved hover radius stays within the slider limits");
+var hover = new HoverRevealState();
+var cursor = new PixelPoint(80, 40);
+Check(hover.Update(cursor, true), "first valid hover begins reveal without a dwell");
+Check(!hover.Update(null, true) && hover.Update(cursor, true),
+    "occlusion or leaving restores blur and re-entry can reveal immediately");
+Check(!hover.Update(cursor, false) && hover.Update(cursor, true),
+    "full-screen protection suspends transient reveal until eligible again");
+hover.Reset(cursor);
+Check(!hover.Update(cursor, true) && hover.Update(new PixelPoint(81, 40), true),
+    "closing covers the stationary pointer and a movement inside can reveal immediately");
+var chatFrame = new PixelRect(1981, 397, 2896, 1057);
+var emojiPanel = new PixelRect(2087, 514, 2601, 1028);
+Check(EmojiPanelRule.IdentifyTarget("Weixin", "Qt51514QWindowIcon") == EmojiPanelKind.WeChat &&
+    EmojiPanelRule.IdentifyTarget("WXWork", "WeWorkWindow") == EmojiPanelKind.WeCom &&
+    EmojiPanelRule.IdentifyTarget("Other", "Qt51514QWindowIcon") == EmojiPanelKind.None &&
+    EmojiPanelRule.IdentifyTarget("Weixin", "Qt51514QWindowToolSaveBits") == EmojiPanelKind.None,
+    "emoji exception is offered for known chat window families");
+Check(EmojiPanelRule.IsWeChatPanelBounds(chatFrame, emojiPanel, 96) &&
+    EmojiPanelRule.IsWeChatPanelBounds(new(0, 0, 1372, 990), new(159, 176, 930, 947), 144) &&
+    !EmojiPanelRule.IsWeChatPanelBounds(chatFrame, new(2087, 872, 2439, 1008), 96) &&
+    !EmojiPanelRule.IsWeChatPanelBounds(chatFrame, new(2087, 214, 2601, 728), 96),
+    "WeChat panel footprint accepts DPI scaling and rejects other same-class tools");
 Check(CurtainUserSettingsStore.IsValidHotkey(new GlobalHotkeySettings(true, HotkeyModifier.Windows | HotkeyModifier.Alt, 0x20)),
     "keyboard editor accepts Windows Alt Space");
 Check(!CurtainUserSettingsStore.IsValidHotkey(new GlobalHotkeySettings(true, HotkeyModifier.Control, 0x7B)),

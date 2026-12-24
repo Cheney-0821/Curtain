@@ -147,6 +147,24 @@ internal sealed class ProtectedAppRuleAutoBinder : IDisposable
         }
     }
 
+    internal bool UpdateRule(Guid ruleId, Func<ProtectedAppRule, ProtectedAppRule> change)
+    {
+        if (_disposed || _store.Snapshot().FirstOrDefault(rule => rule.RuleId == ruleId) is not { } existing)
+            return false;
+        try
+        {
+            _store.Upsert(change(existing));
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or
+                                   InvalidOperationException or System.Security.SecurityException)
+        {
+            CurtainDiagnostics.WriteException("rules.settings-update.failed", ex,
+                stage: "protected-app-store", reasonCode: "StoreWriteFailed", ruleId: ruleId.ToString("N"));
+            return false;
+        }
+    }
+
     internal bool RemoveRule(Guid ruleId)
     {
         if (_disposed) return false;

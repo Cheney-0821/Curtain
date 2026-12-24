@@ -621,7 +621,7 @@ internal sealed class DiagnosticBundleBuilder
         string path = Path.Combine(CurtainDiagnostics.DataDirectory, "settings.json");
         CurtainUserSettingsLoad load = new CurtainUserSettingsStore(CurtainDiagnostics.DataDirectory).Load();
         string validation = !File.Exists(path) ? "NotPresent" : load.RecoveredFromInvalidFile ? "Invalid" : "Valid";
-        return new { file = BuildFileStatus(path), validation };
+        return new { file = BuildFileStatus(path), validation, windowProtection = BuildWindowProtectionStatus(load.Settings.WindowProtection) };
     }
 
     private static object BuildProtectedRulesStatus()
@@ -631,8 +631,25 @@ internal sealed class DiagnosticBundleBuilder
         string validation = !File.Exists(path) ? "NotPresent" :
             load.RecoveryCode ?? (load.RecoveredFromInvalidEntries ? "InvalidEntries" : "Valid");
         int? ruleCount = File.Exists(path) || load.RecoveredFromBackup ? load.Rules.Count : null;
-        return new { file = BuildFileStatus(path), backup = BuildFileStatus(path + ".bak"), validation, ruleCount };
+        var protection = load.Rules.Select(rule => new
+        {
+            ruleId = rule.RuleId.ToString("N"),
+            rule.Enabled,
+            followsGlobal = rule.CustomProtection is null,
+            customProtection = rule.CustomProtection is { } custom ? BuildWindowProtectionStatus(custom) : null,
+            keepEmojiPanelClear = rule.KeepEmojiPanelClear == true,
+            windowShortcutCount = rule.WindowShortcuts?.Count ?? 0
+        }).ToArray();
+        return new { file = BuildFileStatus(path), backup = BuildFileStatus(path + ".bak"), validation, ruleCount, protection };
     }
+
+    private static object BuildWindowProtectionStatus(WindowProtectionSettings settings) => new
+    {
+        settings.BlurAmount,
+        settings.AllowClickThrough,
+        hoverReveal = settings.HoverReveal.ToString(),
+        hoverRadiusDip = settings.HoverRadius
+    };
 
     private static object BuildFileStatus(string path)
     {

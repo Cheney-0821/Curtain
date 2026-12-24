@@ -18,6 +18,7 @@ internal sealed class WindowHooks : IDisposable
     private readonly List<nint> _hooks = new();
     private volatile bool _disposed;
     public bool IsDestroyed { get; private set; }
+    internal nint TrackedPopup { get; set; }
 
     public WindowHooks(DispatcherQueue dispatcher, nint target, uint targetThread, string? popupClass, Action refresh)
     {
@@ -50,9 +51,9 @@ internal sealed class WindowHooks : IDisposable
         if (evt != NativeMethods.EVENT_SYSTEM_FOREGROUND && hwnd != _target)
         {
             if (_popupClass is null || thread != _targetThread ||
-                evt is not (NativeMethods.EVENT_OBJECT_SHOW or NativeMethods.EVENT_OBJECT_HIDE or
+                evt is not (NativeMethods.EVENT_OBJECT_DESTROY or NativeMethods.EVENT_OBJECT_SHOW or NativeMethods.EVENT_OBJECT_HIDE or
                     NativeMethods.EVENT_OBJECT_LOCATIONCHANGE) ||
-                !string.Equals(NativeMethods.ClassOf(hwnd), _popupClass, StringComparison.Ordinal))
+                (hwnd != TrackedPopup && !string.Equals(NativeMethods.ClassOf(hwnd), _popupClass, StringComparison.Ordinal)))
                 return;
         }
         if (evt == NativeMethods.EVENT_OBJECT_DESTROY && hwnd == _target) IsDestroyed = true;

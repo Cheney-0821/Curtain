@@ -14,13 +14,16 @@ internal sealed class CurtainManager : IDisposable
     private readonly Dictionary<long, CurtainSession> _sessions = new();
     private readonly DispatcherQueue _dispatcher;
     private readonly DispatcherQueueTimer _watchdog;
+    private readonly DispatcherQueueTimer _hoverTimer;
+    private CurtainSession? _hoverSession;
+    private bool _temporaryRevealSuspended;
     private bool _disposed;
-    private bool _idleForcedClosed;
     internal WindowProtectionSettings ProtectionDefaults { get; private set; } = new();
     internal void SetProtectionDefaults(WindowProtectionSettings settings)
     {
         ProtectionDefaults = settings;
         foreach (var session in _sessions.Values.ToArray()) session.SetProtectionDefaults(settings);
+        RefreshHoverTimer();
     }
     internal bool HasWindows => _sessions.Count != 0;
     public ObservableCollection<ProtectedWindowItem> Windows { get; } = new();
@@ -36,6 +39,10 @@ internal sealed class CurtainManager : IDisposable
         _watchdog.IsRepeating = true;
         _watchdog.Tick += OnTick;
         _watchdog.Start();
+        _hoverTimer = dispatcher.CreateTimer();
+        _hoverTimer.Interval = TimeSpan.FromMilliseconds(16);
+        _hoverTimer.IsRepeating = true;
+        _hoverTimer.Tick += OnHoverTick;
     }
     internal ProtectedWindowItem Attach(nint hwnd, bool initiallyClosed = true,
         string? operationId = null, ProtectedAppRule? rule = null, int regionSlot = -1)
@@ -79,13 +86,14 @@ internal sealed class CurtainManager : IDisposable
         {
             session = new(target, _dispatcher, ProtectionDefaults, initiallyClosed, rule?.CustomProtection,
                 operationId, rule, regionSlot);
-            if (_idleForcedClosed) session.SetIdleForcedClosed(true);
+            if (_temporaryRevealSuspended) session.SetTemporaryRevealSuspended(true);
             session.Ended += OnEnded;
             session.Notice += OnNotice;
             session.ProtectionMenuRequested += OnProtectionMenuRequested;
             session.ClearRegionsChanged += OnClearRegionsChanged;
             _sessions.Add(identity.Handle, session);
             Windows.Add(session.Item);
+            RefreshHoverTimer();
             UpdateRuntimeWindowCounts();
             CollectionChanged?.Invoke();
             CurtainDiagnostics.Write("window.attach.completed", operationId: operationId,
@@ -114,25 +122,53 @@ internal sealed class CurtainManager : IDisposable
     private void OnTick(DispatcherQueueTimer sender, object args)
     {
         foreach (var session in _sessions.Values.ToArray()) session.RefreshSafely();
+        if (_hoverTimer.IsRunning && !_sessions.Values.Any(session => session.HasHoverReveal)) RefreshHoverTimer();
         UpdateRuntimeWindowCounts();
     }
-    internal void SetIdleForcedClosed(bool forced, bool animate = false)
+    internal void RefreshHoverTimer()
     {
-        if (_disposed || _idleForcedClosed == forced) return;
-        _idleForcedClosed = forced;
-        foreach (var session in _sessions.Values.ToArray()) session.SetIdleForcedClosed(forced, animate);
+        if (!_disposed && _sessions.Values.Any(session => session.HasHoverReveal))
+        {
+            if (!_hoverTimer.IsRunning) _hoverTimer.Start();
+        }
+        else
+        {
+            _hoverTimer.Stop();
+            _hoverSession?.SampleHoverReveal(null);
+            _hoverSession = null;
+        }
     }
-    internal void ReapplyIdleForcedClosed()
+
+    private void OnHoverTick(DispatcherQueueTimer sender, object args)
     {
-        if (_disposed || !_idleForcedClosed) return;
-        foreach (var session in _sessions.Values.ToArray()) session.ReapplyIdleForcedClosed();
+        CurtainSession? hit = null;
+        PixelPoint? point = null;
+        if (NativeMethods.GetCursorPos(out var cursor))
+        {
+            nint window = NativeMethods.WindowFromPoint(cursor);
+            nint root = window == 0 ? 0 : NativeMethods.GetAncestor(window, NativeMethods.GA_ROOT);
+            if (root != 0)
+            {
+                hit = _sessions.Values.FirstOrDefault(session => session.HasHoverReveal && session.IsHoverRoot(root));
+                point = new PixelPoint(cursor.X, cursor.Y);
+            }
+        }
+        if (_hoverSession != hit) _hoverSession?.SampleHoverReveal(null);
+        _hoverSession = hit;
+        hit?.SampleHoverReveal(point);
     }
+
+    internal void SetTemporaryRevealSuspended(bool suspended)
+    {
+        if (_disposed || _temporaryRevealSuspended == suspended) return;
+        _temporaryRevealSuspended = suspended;
+        foreach (var session in _sessions.Values.ToArray()) session.SetTemporaryRevealSuspended(suspended);
+        RefreshHoverTimer();
+    }
+
     internal void SetAllClosed(bool closed)
     {
         if (_disposed) return;
-        // During idle protection, bulk actions are temporary as well.
-        // Keep the baseline manual state intact for "End automatic protection".
-        if (!_idleForcedClosed) _registry.SetAllClosed(closed);
         foreach (var session in _sessions.Values.ToArray()) session.SetClosed(closed);
     }
     internal void Detach(ProtectedWindowItem item)
@@ -178,6 +214,8 @@ internal sealed class CurtainManager : IDisposable
             return false;
         }
         _sessions.Remove(session.Target.Identity.Handle);
+        if (ReferenceEquals(_hoverSession, session)) _hoverSession = null;
+        RefreshHoverTimer();
         session.Ended -= OnEnded;
         session.Notice -= OnNotice;
         session.ProtectionMenuRequested -= OnProtectionMenuRequested;
@@ -214,6 +252,7 @@ internal sealed class CurtainManager : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        _hoverTimer.Stop(); _hoverTimer.Tick -= OnHoverTick;
         _watchdog.Stop(); _watchdog.Tick -= OnTick;
         foreach (var session in _sessions.Values.ToArray()) Remove(session, "AppShutdown", out _);
     }

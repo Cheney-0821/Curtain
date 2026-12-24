@@ -36,7 +36,6 @@
                                                 <MenuFlyout x:Name="ScreenPrivacyScopes" Opening="OnScreenPrivacyScopesOpening" />
                                             </SplitButton.Flyout>
                                         </SplitButton>
-                                        <Button x:Name="ResumeAutoButton" Click="OnResumeAutoClick" Visibility="Collapsed" />
                                     </StackPanel>
                                     <curtain:ScrollAwareSettingsExpander.Description>
                                         <TextBlock x:Name="AddWindowHintText" Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="Wrap" />
@@ -167,24 +166,37 @@
                                             </MenuBarItem>
                                         </MenuBar>
                                     </Grid>
-                                    <ListView x:Name="WindowList" SelectionMode="None" HorizontalContentAlignment="Stretch" ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.HorizontalScrollBarVisibility="Disabled" MaxHeight="320">
-                                        <ListView.ItemTemplate>
+                                    <ItemsRepeater x:Name="WindowList" ElementPrepared="OnApplicationRowPrepared">
+                                        <ItemsRepeater.Layout>
+                                            <StackLayout Spacing="4" />
+                                        </ItemsRepeater.Layout>
+                                        <ItemsRepeater.ItemTemplate>
                                             <DataTemplate>
-                                                <curtain:ScrollAwareSettingsExpander Tag="{Binding}" Loaded="OnWindowSettingsLoaded" Margin="0,0,0,4" HorizontalContentAlignment="Stretch">
-                                                    <curtain:ScrollAwareSettingsExpander.Header>
-                                                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                                                    </curtain:ScrollAwareSettingsExpander.Header>
-                                                    <curtain:ScrollAwareSettingsExpander.Description>
-                                                        <TextBlock Text="{Binding State}" Opacity="0.7" />
-                                                    </curtain:ScrollAwareSettingsExpander.Description>
-                                                    <curtain:ScrollAwareSettingsExpander.HeaderIcon>
-                                                        <PathIcon Width="20" Height="20" Data="F0 M0,2 L20,2 L20,18 L0,18 Z M1.5,6 L18.5,6 L18.5,16.5 L1.5,16.5 Z" />
-                                                    </curtain:ScrollAwareSettingsExpander.HeaderIcon>
-                                                    <Button Tag="{Binding}" Click="OnRowDetach" Loaded="OnRemoveButtonLoaded" />
-                                                </curtain:ScrollAwareSettingsExpander>
+                                                <controls:SettingsCard>
+                                                    <controls:SettingsCard.Header>
+                                                        <Grid ColumnSpacing="16">
+                                                            <Grid.ColumnDefinitions>
+                                                                <ColumnDefinition Width="24" />
+                                                                <ColumnDefinition Width="*" />
+                                                            </Grid.ColumnDefinitions>
+                                                            <PathIcon Width="20" Height="20" Visibility="{Binding FallbackIconVisibility}"
+                                                                      Data="F0 M0,2 L20,2 L20,18 L0,18 Z M1.5,6 L18.5,6 L18.5,16.5 L1.5,16.5 Z" />
+                                                            <Image Width="24" Height="24" Source="{Binding Icon}" />
+                                                            <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                                                                <TextBlock Text="{Binding Title}" Style="{StaticResource BodyStrongTextBlockStyle}" TextTrimming="CharacterEllipsis" />
+                                                                <TextBlock Text="{Binding State}" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                                            </StackPanel>
+                                                        </Grid>
+                                                    </controls:SettingsCard.Header>
+                                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                                        <Button Tag="{Binding}" Click="OnCustomizeApplicationClick"
+                                                                IsEnabled="{Binding CanCustomize}" Loaded="OnCustomizeButtonLoaded" />
+                                                        <Button Tag="{Binding}" Click="OnRowDetach" Loaded="OnRemoveButtonLoaded" />
+                                                    </StackPanel>
+                                                </controls:SettingsCard>
                                             </DataTemplate>
-                                        </ListView.ItemTemplate>
-                                    </ListView>
+                                        </ItemsRepeater.ItemTemplate>
+                                    </ItemsRepeater>
                                 </StackPanel>
                             </StackPanel>
                         </ScrollViewer>

@@ -138,8 +138,9 @@ internal sealed partial class CurtainWindow
     {
         if (_disposed) return false;
         if (settings == _settings) return true;
-        double previousAmount = _settings.BlurAmount;
-        bool previousClickThrough = _settings.AllowClickThrough;
+        var previous = _settings;
+        double previousAmount = previous.BlurAmount;
+        bool previousClickThrough = previous.AllowClickThrough;
         if (settings.AllowClickThrough) ReleaseSurfaceCapture();
         _input.SetPointerPassthrough(settings.AllowClickThrough);
         _settings = settings; ApplyBlur();
@@ -148,27 +149,38 @@ internal sealed partial class CurtainWindow
             ownerHwnd: _protectedWindowHandle, targetProcessId: (int)_protectedProcessId,
             metricName: "BlurAmount", metricValue: settings.BlurAmount,
             sessionId: _sessionId, ruleId: _ruleId);
+        if (previous.HoverReveal != settings.HoverReveal || previous.HoverRadius != settings.HoverRadius)
+            WriteHoverDiagnostic("overlay.hover-reveal.configured", settings.HoverReveal, "Applied");
         if (previousClickThrough != settings.AllowClickThrough)
             CurtainDiagnostics.Write("overlay.input-mode.applied", operationId: _operationId,
                 stage: "overlay-input", reasonCode: settings.AllowClickThrough ? "ClickThroughEnabled" : "ClickThroughDisabled",
                 hwnd: Handle.ToInt64(), ownerHwnd: _protectedWindowHandle,
                 targetProcessId: (int)_protectedProcessId, metricName: "AllowClickThrough",
                 metricValue: settings.AllowClickThrough ? 1 : 0, sessionId: _sessionId, ruleId: _ruleId);
-        if (IsVisible && !_running && Math.Abs(previousAmount - settings.BlurAmount) >= 2)
+        if (IsVisible && !_running && !_hoverTransition.HasValue && Math.Abs(previousAmount - settings.BlurAmount) >= 2)
         {
             using var transition = _compositor.CreateScalarKeyFrameAnimation();
             transition.Duration = TimeSpan.FromMilliseconds(120);
-            transition.InsertKeyFrame(0, (float)(previousAmount * _ramp / 255));
-            transition.InsertKeyFrame(1, (float)(settings.BlurAmount * _ramp / 255));
+            transition.InsertKeyFrame(0, BlurAmountAt(previousAmount));
+            transition.InsertKeyFrame(1, BlurAmountAt(settings.BlurAmount));
             _effect.StartAnimation("Blur.BlurAmount", transition);
+            if (_hoverMode == HoverRevealMode.Pointer) _featheredBlur?.StartAnimation("Blur.BlurAmount", transition);
         }
         return true;
     }
     private void ApplyBlur()
     {
         _effect.StopAnimation("Blur.BlurAmount");
-        _effect.Properties.InsertScalar("Blur.BlurAmount", (float)(_settings.BlurAmount * _ramp / 255));
+        float amount = BlurAmountAt(_settings.BlurAmount);
+        _effect.Properties.InsertScalar("Blur.BlurAmount", amount);
+        if (_hoverMode == HoverRevealMode.Pointer && _featheredBlur is { } feathered)
+        {
+            feathered.StopAnimation("Blur.BlurAmount");
+            feathered.Properties.InsertScalar("Blur.BlurAmount", amount);
+        }
     }
+
+    private float BlurAmountAt(double strength) => (float)(strength * _ramp / 255 * WholeHoverBlurFactor);
     internal void SetProtectedVisible(bool visible, bool animate, long? batchStart = null)
     {
         if (_disposed || (_desiredVisible == visible && (_running || _pendingShow || IsVisible == visible))) return;
@@ -238,6 +250,8 @@ internal sealed partial class CurtainWindow
         effect.SetSourceParameter("Source", source);
         var oldEffect = _effect; var oldSource = _backdrop;
         _effect = effect; _backdrop = source; MainBlurSurface.Brush = effect;
+        _featheredBlur?.SetSourceParameter("Source", source);
+        if (_hoverProtectedTiles is { } tiles) tiles.Brush = effect;
         _areaBlurBrush?.SetSourceParameter("Source", source);
         oldEffect.Dispose(); oldSource.Dispose();
     }
@@ -298,7 +312,13 @@ internal sealed partial class CurtainWindow
     }
     private void Tick()
     {
-        if (_disposed || !_running) return;
+        if (_disposed) return;
+        TickHoverAnimation();
+        if (!_running)
+        {
+            if (!_hoverTransition.HasValue) _timer.Stop();
+            return;
+        }
         if (_warmupTicks > 0)
         {
             if (--_warmupTicks == 0) { _visual.Opacity = 1; _started = Stopwatch.GetTimestamp(); }
@@ -307,7 +327,8 @@ internal sealed partial class CurtainWindow
         double elapsed = Stopwatch.GetElapsedTime(_started).TotalMilliseconds;
         _ramp = OverlayFadeCurve.Sample(_from, _to, elapsed, _duration); ApplyBlur();
         if (elapsed < _duration) return;
-        _running = false; _timer.Stop();
+        _running = false;
+        if (!_hoverTransition.HasValue) _timer.Stop();
         if (!_desiredVisible) NativeMethods.ShowWindow(Handle, 0);
         VisibilityTransitionCompleted?.Invoke(_desiredVisible);
         CurtainDiagnostics.Write("overlay.animation.completed", operationId: _operationId,
@@ -320,6 +341,7 @@ internal sealed partial class CurtainWindow
     internal void CancelAndHide()
     {
         if (_disposed) return;
+        ResetHoverReveal();
         _protectionMenu?.Dismiss();
         bool wasPending = _pendingShow;
         bool wasRunning = _running;
@@ -450,6 +472,7 @@ internal sealed partial class CurtainWindow
         _areaPin?.Close();
         _areaPin = null;
         ClearRegionOutlines();
+        CloseHoverVisuals();
         CloseAreaBlurVisuals();
         _timer.Stop(); _messages.Dispose(); _input.Dispose(); NotifyFirstFrame();
         _target.Root = null; _visual.Brush = null; _visual.Clip = null;

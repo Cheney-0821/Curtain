@@ -57,6 +57,10 @@ internal static class FullscreenInteractionTests
             "explicit resume prevents immediate idle re-entry until a complete new period");
         Check(!rearm.AllowsActivation(62000, 3) && rearm.AllowsActivation(182000, 3),
             "changed idle setting applies to restore cooldown");
+        Check(rearm.AllowsWindowActivation(0), "zero is an eligible initial Windows input tick");
+        rearm.WindowsProtected(0);
+        Check(!rearm.AllowsWindowActivation(0) && rearm.AllowsWindowActivation(100),
+            "idle protection closes windows only once until Windows receives new input");
         var display = new PixelRect(-1920, -200, 0, 880);
         Check(FullscreenControlState.IsRevealArea(display, new(-1900, 69)) &&
               !FullscreenControlState.IsRevealArea(display, new(-1900, 70)),

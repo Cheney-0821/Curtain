@@ -63,23 +63,19 @@ internal sealed partial class CurtainWindow
     }
 
     private void ApplyAreaBlur(double amount) =>
-        _areaBlurBrush?.Properties.InsertScalar("Blur.BlurAmount",
-            (float)(_settings.BlurAmount * _ramp / 255 * amount / 255));
+        _areaBlurBrush?.Properties.InsertScalar("Blur.BlurAmount", BlurAmountAt(_settings.BlurAmount * amount / 255));
 
     private void UpdateAreaBlurClips(PixelRect bounds, PixelRect[] holes, PixelRect[] animated)
     {
-        if (_mainBlurVisual is null)
-        {
-            if (holes.Length == 0 && animated.Length == 0) return;
-            _mainBlurVisual = _compositor.CreateSpriteVisual();
-            _mainBlurVisual.RelativeSizeAdjustment = Vector2.One;
-            _mainBlurVisual.Brush = _visual.Brush;
-            _visual.Brush = null;
-            _visual.Children.InsertAtBottom(_mainBlurVisual);
-        }
-
+        _blurBounds = bounds;
+        PixelRect[] mainHoles = animated.Length == 0 ? holes : [.. holes, .. animated];
         // Keep rendering and native hit-testing aligned, even as the HWND region changes.
-        SetBlurClip(_mainBlurVisual, holes.Concat(animated), bounds);
+        if (_mainBlurVisual is not null || mainHoles.Length > 0)
+        {
+            EnsureMainBlurVisual();
+            SetBlurClip(_mainBlurVisual!, mainHoles, bounds);
+        }
+        UpdateHoverProtectedTiles();
         if (animated.Length == 0)
         {
             if (_areaBlurVisual is { } previous)
@@ -104,25 +100,36 @@ internal sealed partial class CurtainWindow
         _areaBlurVisual.IsVisible = true;
     }
 
-    private void SetBlurClip(SpriteVisual visual, IEnumerable<PixelRect> tiles, PixelRect? outer = null)
+    private void EnsureMainBlurVisual()
     {
-        using var rectangles = tiles.GetEnumerator();
-        if (!rectangles.MoveNext())
+        if (_mainBlurVisual is not null) return;
+        var visual = _compositor.CreateSpriteVisual();
+        visual.RelativeSizeAdjustment = Vector2.One;
+        visual.Brush = _visual.Brush;
+        _visual.Children.InsertAtBottom(visual);
+        _visual.Brush = null;
+        _mainBlurVisual = visual;
+    }
+
+    private void SetBlurClip(SpriteVisual visual, PixelRect[] tiles, PixelRect? outer = null)
+    {
+        if (tiles.Length == 0)
         {
             ClearBlurClip(visual);
             return;
         }
+        using var geometry = CreateBlurGeometry(tiles, outer);
+        SetBlurClip(visual, geometry);
+    }
 
+    private static CanvasGeometry CreateBlurGeometry(PixelRect[] tiles, PixelRect? outer = null)
+    {
         using var path = new CanvasPathBuilder(null);
-        path.SetFilledRegionDetermination(CanvasFilledRegionDetermination.Alternate);
+        path.SetFilledRegionDetermination(outer.HasValue
+            ? CanvasFilledRegionDetermination.Alternate : CanvasFilledRegionDetermination.Winding);
         if (outer is { } bounds) AddRectangle(bounds);
-        do { AddRectangle(rectangles.Current); } while (rectangles.MoveNext());
-        using var geometry = CanvasGeometry.CreatePath(path);
-        var compositionPath = new CompositionPath(geometry);
-        if (visual.Clip is CompositionGeometricClip { Geometry: CompositionPathGeometry existing })
-            existing.Path = compositionPath;
-        else
-            visual.Clip = _compositor.CreateGeometricClip(_compositor.CreatePathGeometry(compositionPath));
+        foreach (var tile in tiles) AddRectangle(tile);
+        return CanvasGeometry.CreatePath(path);
 
         void AddRectangle(PixelRect rect)
         {
@@ -132,6 +139,15 @@ internal sealed partial class CurtainWindow
             path.AddLine(rect.Left, rect.Bottom);
             path.EndFigure(CanvasFigureLoop.Closed);
         }
+    }
+
+    private void SetBlurClip(SpriteVisual visual, CanvasGeometry geometry)
+    {
+        var compositionPath = new CompositionPath(geometry);
+        if (visual.Clip is CompositionGeometricClip { Geometry: CompositionPathGeometry existing })
+            existing.Path = compositionPath;
+        else
+            visual.Clip = _compositor.CreateGeometricClip(_compositor.CreatePathGeometry(compositionPath));
     }
 
     private static void ClearBlurClip(SpriteVisual visual)

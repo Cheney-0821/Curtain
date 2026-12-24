@@ -10,10 +10,9 @@ internal sealed class IdleProtectionMonitor : IDisposable
 {
     private readonly DispatcherQueueTimer _timer;
     private readonly Func<AutoProtectionSettings> _getSettings;
-    private readonly Action<AutoProtectionScope> _activate;
+    private readonly Func<AutoProtectionScope, bool> _activate;
     private readonly Action _refreshScreens;
-    private readonly Func<bool> _isAutoActive;
-    private readonly Action _reapplyOnIdle;
+    private readonly Func<bool> _isAutomaticScreenProtectionActive;
     private AutoProtectionSettings? _lastLoggedSettings;
     private bool _wasThresholdReached;
     private readonly IdleProtectionRearm _rearm = new();
@@ -23,14 +22,12 @@ internal sealed class IdleProtectionMonitor : IDisposable
         _wasThresholdReached = false;
     }
     internal IdleProtectionMonitor(DispatcherQueue dispatcher, Func<AutoProtectionSettings> getSettings,
-        Func<bool> isAutoActive, Action<AutoProtectionScope> activate, Action refreshScreens,
-        Action reapplyOnIdle)
+        Func<bool> isAutomaticScreenProtectionActive, Func<AutoProtectionScope, bool> activate, Action refreshScreens)
     {
         _getSettings = getSettings;
-        _isAutoActive = isAutoActive;
+        _isAutomaticScreenProtectionActive = isAutomaticScreenProtectionActive;
         _activate = activate;
         _refreshScreens = refreshScreens;
-        _reapplyOnIdle = reapplyOnIdle;
         _timer = dispatcher.CreateTimer();
         _timer.Interval = TimeSpan.FromSeconds(1);
         _timer.IsRepeating = true;
@@ -43,10 +40,11 @@ internal sealed class IdleProtectionMonitor : IDisposable
         {
             _refreshScreens();
             var settings = _getSettings();
-            var idle = settings.Enabled ? PrivacyNative.GetIdleDuration() : null;
-            double idleSeconds = idle is null ? 0 : idle.Value.TotalSeconds;
+            var idle = settings.Enabled ? PrivacyNative.GetIdleSample() : null;
+            double idleSeconds = idle?.Duration.TotalSeconds ?? 0;
+            bool screenActive = _isAutomaticScreenProtectionActive();
             CurtainRuntimeStatus.SetAutoProtection(settings.Enabled, settings.IdleMinutes,
-                settings.Scope.ToString(), _isAutoActive(), idleSeconds);
+                settings.Scope.ToString(), screenActive, idleSeconds);
             if (_lastLoggedSettings != settings)
             {
                 _lastLoggedSettings = settings;
@@ -56,24 +54,19 @@ internal sealed class IdleProtectionMonitor : IDisposable
             }
             if (!settings.Enabled) return;
             bool reached = _rearm.AllowsActivation(Environment.TickCount64, settings.IdleMinutes) &&
-                idle is not null && idle.Value >= TimeSpan.FromMinutes(settings.IdleMinutes);
+                idle is { } sample && sample.Duration >= TimeSpan.FromMinutes(settings.IdleMinutes);
             if (reached != _wasThresholdReached)
             {
                 _wasThresholdReached = reached;
                 CurtainDiagnostics.Write("idle.threshold", reached ? CurtainDiagnosticLevel.Information : CurtainDiagnosticLevel.Trace,
                     stage: "idle-threshold", reasonCode: reached ? "Reached" : "Reset",
-                    errorCode: idle is null ? 0 : (int)Math.Min(int.MaxValue, idle.Value.TotalSeconds),
+                    errorCode: (int)Math.Min(int.MaxValue, idleSeconds),
                     metricName: "IdleSeconds", metricValue: idleSeconds);
             }
-            if (!reached) return;
-            if (_isAutoActive())
-                _reapplyOnIdle(); // Re-arm windows the user temporarily revealed.
-            else
-            {
-                CurtainDiagnostics.Write("idle.protection.activate", stage: "idle-activation",
-                    reasonCode: settings.Scope.ToString());
-                _activate(settings.Scope);
-            }
+            if (!reached || screenActive || idle is not { } input) return;
+            bool windows = settings.Scope == AutoProtectionScope.AddedWindows;
+            if (windows && !_rearm.AllowsWindowActivation(input.LastInputTick)) return;
+            if (_activate(settings.Scope) && windows) _rearm.WindowsProtected(input.LastInputTick);
         }
         catch (Exception ex)
         {

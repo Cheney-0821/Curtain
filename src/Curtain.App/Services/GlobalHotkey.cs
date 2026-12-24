@@ -7,6 +7,7 @@ namespace Curtain.App.Services;
 internal sealed class GlobalHotkey : IDisposable
 {
     private readonly int _id;
+    private readonly int _alternateId;
     private int _activeId;
     private const uint NoRepeat = 0x4000;
     private readonly nint _window;
@@ -15,9 +16,15 @@ internal sealed class GlobalHotkey : IDisposable
 
     internal event Action? Pressed;
     internal bool IsRegistered => _activeId != 0;
+    internal GlobalHotkeySettings? Settings => _settings;
     internal int LastError { get; private set; }
 
-    internal GlobalHotkey(nint window, int id = 0x4352) { _window = window; _id = id; }
+    internal GlobalHotkey(nint window, int id = 0x4352, int? alternateId = null)
+    {
+        _window = window;
+        _id = id;
+        _alternateId = alternateId ?? id + 0x100;
+    }
 
     internal bool Apply(GlobalHotkeySettings settings) => TryApply(settings, () => true);
 
@@ -30,7 +37,7 @@ internal sealed class GlobalHotkey : IDisposable
         int candidate = 0;
         if (settings.Enabled)
         {
-            candidate = _activeId == _id ? _id + 0x100 : _id;
+            candidate = _activeId == _id ? _alternateId : _id;
             if (!NativeMethods.RegisterHotKey(_window, candidate, settings.Modifiers | NoRepeat, settings.VirtualKey))
             {
                 LastError = Marshal.GetLastPInvokeError();

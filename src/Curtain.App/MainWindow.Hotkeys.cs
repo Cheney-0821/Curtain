@@ -119,11 +119,65 @@ public sealed partial class MainWindow
     private async Task EditHotkeyAsync(bool privacy)
     {
         if (_editingHotkey) return;
-        _editingHotkey = true;
         var previous = privacy ? _settings.PrivacyHotkey : _settings.Hotkey;
+        var reset = (privacy ? new CurtainUserSettings().PrivacyHotkey : new GlobalHotkeySettings())
+            with { Enabled = previous.Enabled };
+        try
+        {
+            await CaptureProtectionShortcutAsync(LocalizationService.Get(privacy ? "EditPrivacyHotkey" : "EditHotkey"),
+                previous, reset, proposed => proposed is null ? LocalizationService.Get("HotkeyInvalid")
+                    : SaveBuiltInHotkey(privacy, proposed));
+        }
+        finally
+        {
+            if (!_disposed) { ApplyHotkey(); ApplyPrivacyHotkey(); }
+        }
+    }
+
+    private string? SaveBuiltInHotkey(bool privacy, GlobalHotkeySettings proposed)
+    {
+        var other = privacy ? _settings.Hotkey : _settings.PrivacyHotkey;
+        if (CurtainUserSettingsStore.IsSameShortcut(proposed, other)) return LocalizationService.Get("DuplicateHotkeys");
+        if (WindowShortcutInUse(proposed)) return LocalizationService.Get("WindowProtectionHotkeyDuplicate");
         var registration = privacy ? _privacyHotkey : _hotkey;
+        var before = _settings;
+        string operationId = CurtainDiagnostics.NewOperationId();
+        if (!registration.TryApply(proposed, () =>
+            {
+                _settings = privacy ? before with { PrivacyHotkey = proposed } : before with { Hotkey = proposed };
+                if (SaveSettings(operationId)) return true;
+                _settings = before;
+                return false;
+            }))
+        {
+            CurtainDiagnostics.Write("hotkey.registration.failed", CurtainDiagnosticLevel.Warning,
+                operationId: operationId, stage: privacy ? "privacy-hotkey" : "picker-hotkey",
+                reasonCode: "RegistrationRejected", errorCode: registration.LastError,
+                metricName: "VirtualKey", metricValue: proposed.VirtualKey);
+            return registration.LastError != 0
+                ? LocalizationService.Get("HotkeyRegistrationFailed", DescribeHotkey(proposed), registration.LastError)
+                : LocalizationService.Get("SettingsSaveFailed");
+        }
+        string settingPrefix = privacy ? "PrivacyHotkey" : "Hotkey";
+        CurtainDiagnostics.Write("settings.preference.changed", operationId: operationId,
+            stage: settingPrefix + ".Modifiers", reasonCode: "Updated",
+            metricName: "Modifiers", metricValue: proposed.Modifiers);
+        CurtainDiagnostics.Write("settings.preference.changed", operationId: operationId,
+            stage: settingPrefix + ".VirtualKey", reasonCode: "Updated",
+            metricName: "VirtualKey", metricValue: proposed.VirtualKey);
+        return null;
+    }
+
+    private async Task CaptureProtectionShortcutAsync(string title, GlobalHotkeySettings? previous,
+        GlobalHotkeySettings? reset, Func<GlobalHotkeySettings?, string?> commit)
+    {
+        if (_disposed || _editingHotkey) return;
+        _editingHotkey = true;
         var proposed = previous;
-        var capture = new Button { Content = CreateKeycaps(proposed), MinHeight = 100,
+        bool enabled = previous?.Enabled ?? true;
+        object ShowKeys() => proposed is { } keys ? CreateKeycaps(keys)
+            : LocalizationService.Get("WindowProtectionHotkeyUnassigned");
+        var capture = new Button { Content = ShowKeys(), MinHeight = 100,
             HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center };
         var hint = new TextBlock { Text = LocalizationService.Get("HotkeyCaptureHint"), TextWrapping = TextWrapping.Wrap };
         var error = new TextBlock { TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
@@ -131,14 +185,16 @@ public sealed partial class MainWindow
         content.Children.Add(hint); content.Children.Add(capture); content.Children.Add(error);
         var dialog = new ContentDialog
         {
-            XamlRoot = Content.XamlRoot, Title = LocalizationService.Get(privacy ? "EditPrivacyHotkey" : "EditHotkey"), Content = content,
-            PrimaryButtonText = LocalizationService.Get("SaveHotkey"), SecondaryButtonText = LocalizationService.Get("ResetHotkey"),
+            XamlRoot = Content.XamlRoot, Title = title, Content = content,
+            PrimaryButtonText = LocalizationService.Get("SaveHotkey"),
+            SecondaryButtonText = LocalizationService.Get(reset is null ? "WindowProtectionHotkeyRemove" : "ResetHotkey"),
+            IsPrimaryButtonEnabled = previous is not null,
             CloseButtonText = LocalizationService.Get("CancelHotkey"), DefaultButton = ContentDialogButton.Primary
         };
         _captureRegisteredHotkey = hotkey =>
         {
-            proposed = hotkey with { Enabled = previous.Enabled };
-            capture.Content = CreateKeycaps(proposed);
+            proposed = hotkey with { Enabled = enabled };
+            capture.Content = ShowKeys();
             dialog.IsPrimaryButtonEnabled = true;
             error.Visibility = Visibility.Collapsed;
         };
@@ -153,8 +209,8 @@ public sealed partial class MainWindow
             if ((NativeMethods.GetAsyncKeyState(0x10) & 0x8000) != 0) modifiers |= HotkeyModifier.Shift;
             if ((NativeMethods.GetAsyncKeyState(0x12) & 0x8000) != 0) modifiers |= HotkeyModifier.Alt;
             if (((NativeMethods.GetAsyncKeyState(0x5B) | NativeMethods.GetAsyncKeyState(0x5C)) & 0x8000) != 0) modifiers |= HotkeyModifier.Windows;
-            proposed = new GlobalHotkeySettings(previous.Enabled, modifiers, key);
-            capture.Content = CreateKeycaps(proposed);
+            proposed = new GlobalHotkeySettings(enabled, modifiers, key);
+            capture.Content = ShowKeys();
             bool valid = CurtainUserSettingsStore.IsValidHotkey(proposed);
             dialog.IsPrimaryButtonEnabled = valid;
             error.Visibility = valid ? Visibility.Collapsed : Visibility.Visible;
@@ -164,57 +220,22 @@ public sealed partial class MainWindow
         dialog.SecondaryButtonClick += (_, args) =>
         {
             args.Cancel = true;
-            proposed = (privacy ? new CurtainUserSettings().PrivacyHotkey : new GlobalHotkeySettings()) with { Enabled = previous.Enabled };
-            capture.Content = CreateKeycaps(proposed); error.Visibility = Visibility.Collapsed;
+            proposed = reset;
+            capture.Content = ShowKeys(); error.Visibility = Visibility.Collapsed;
             dialog.IsPrimaryButtonEnabled = true; capture.Focus(FocusState.Programmatic);
         };
         dialog.PrimaryButtonClick += (_, args) =>
         {
-            string operationId = CurtainDiagnostics.NewOperationId();
-            string? problem = null;
-            var other = privacy ? _settings.Hotkey : _settings.PrivacyHotkey;
-            if (!CurtainUserSettingsStore.IsValidHotkey(proposed)) problem = LocalizationService.Get("HotkeyInvalid");
-            else if (CurtainUserSettingsStore.IsSameShortcut(proposed, other)) problem = LocalizationService.Get("DuplicateHotkeys");
-            var before = _settings;
-            bool saved = false;
-            if (problem is null && !registration.TryApply(proposed, () =>
-            {
-                _settings = privacy ? before with { PrivacyHotkey = proposed } : before with { Hotkey = proposed };
-                saved = SaveSettings(operationId);
-                if (!saved) _settings = before;
-                return saved;
-            }))
-            {
-                CurtainDiagnostics.Write("hotkey.registration.failed", CurtainDiagnosticLevel.Warning,
-                    operationId: operationId, stage: privacy ? "privacy-hotkey" : "picker-hotkey",
-                    reasonCode: "RegistrationRejected", errorCode: registration.LastError,
-                    metricName: "VirtualKey", metricValue: proposed.VirtualKey);
-                problem = registration.LastError != 0
-                    ? LocalizationService.Get("HotkeyRegistrationFailed", DescribeHotkey(proposed), registration.LastError)
-                    : LocalizationService.Get("SettingsSaveFailed");
-            }
-            if (problem is not null)
-            {
-                args.Cancel = true; error.Text = problem; error.Visibility = Visibility.Visible; return;
-            }
-            if (saved)
-            {
-                string settingPrefix = privacy ? "PrivacyHotkey" : "Hotkey";
-                CurtainDiagnostics.Write("settings.preference.changed", operationId: operationId,
-                    stage: settingPrefix + ".Modifiers", reasonCode: "Updated",
-                    metricName: "Modifiers", metricValue: proposed.Modifiers);
-                CurtainDiagnostics.Write("settings.preference.changed", operationId: operationId,
-                    stage: settingPrefix + ".VirtualKey", reasonCode: "Updated",
-                    metricName: "VirtualKey", metricValue: proposed.VirtualKey);
-                return;
-            }
+            string? problem = proposed is not null && !CurtainUserSettingsStore.IsValidHotkey(proposed)
+                ? LocalizationService.Get("HotkeyInvalid") : commit(proposed);
+            if (problem is null) return;
+            args.Cancel = true; error.Text = problem; error.Visibility = Visibility.Visible;
         };
         try { await dialog.ShowAsync(); }
         finally
         {
             _editingHotkey = false;
             _captureRegisteredHotkey = null;
-            if (!_disposed) { ApplyHotkey(); ApplyPrivacyHotkey(); }
         }
     }
 }

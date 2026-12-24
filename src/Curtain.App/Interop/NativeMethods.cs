@@ -2,6 +2,8 @@ using System.Runtime.InteropServices;
 using System.Text;
 using Curtain.App.Localization;
 using Curtain.Core.Geometry;
+using Curtain.Core.Protection;
+using Curtain.Core.Sessions;
 
 namespace Curtain.App.Interop;
 
@@ -281,6 +283,57 @@ internal static class NativeMethods
                 popup = (window, bounds);
         }
         return popup;
+    }
+
+    internal static (nint Handle, PixelRect Bounds)? FindClearEmojiPanel(WindowIdentity target, PixelRect frame, string popupClass,
+        EmojiPanelKind kind, int dpi)
+    {
+        const long layered = 0x00080000;
+        nint targetHandle = (nint)target.Handle;
+        (nint Handle, PixelRect Bounds)? panel = null;
+        nint window = GetWindow(targetHandle, GW_HWNDPREV);
+        for (int count = 0; window != 0 && count < 512; count++, window = GetWindow(window, GW_HWNDPREV))
+        {
+            if (GetWindowThreadProcessId(window, out uint process) != target.ThreadId || process != target.ProcessId ||
+                GetVisibleBounds(window) is not { } bounds || !frame.Intersects(bounds)) continue;
+            string windowClass = ClassOf(window);
+            if (kind == EmojiPanelKind.WeChat && windowClass == target.ClassName) break;
+            long exStyle = GetWindowLongPtr(window, GWL_EXSTYLE).ToInt64();
+            if ((exStyle & (WS_EX_TOOLWINDOW | WS_EX_APPWINDOW | WsExTopmost)) != WS_EX_TOOLWINDOW) continue;
+            nint owner = GetWindow(window, GW_OWNER);
+            bool matches = windowClass == popupClass && (kind switch
+            {
+                EmojiPanelKind.WeCom => owner == targetHandle,
+                EmojiPanelKind.WeChat => owner == 0 &&
+                    (exStyle & (layered | WS_EX_NOACTIVATE)) == layered &&
+                    EmojiPanelRule.IsWeChatPanelBounds(frame, bounds, dpi),
+                _ => false
+            });
+            if (matches) panel = (window, bounds);
+            else if (panel.HasValue) return null; // Keep an overlapping tool in front of the panel protected.
+        }
+        return panel;
+    }
+
+    internal static bool PositionBetweenOwnerAndPopup(nint overlay, nint owner, nint popup, PixelRect bounds, nint pin)
+    {
+        if (!IsWindowVisible(popup) || IsTopmost(popup) || !Precedes(popup, owner) ||
+            !PositionGeometry(overlay, bounds, showWindow: false)) return false;
+        nint preceding = GetWindow(overlay, GW_HWNDPREV);
+        for (int count = 0; preceding != 0 && count < 16 &&
+            (preceding == pin || GetWindow(preceding, GW_OWNER) == overlay); count++)
+            preceding = GetWindow(preceding, GW_HWNDPREV);
+        if (!IsTopmost(overlay) && preceding == popup && Precedes(overlay, owner)) return true;
+        return ReturnToNormalZOrder(overlay) && ReorderWithoutActivation(overlay, popup) &&
+            Precedes(popup, overlay) && Precedes(overlay, owner);
+    }
+
+    private static bool Precedes(nint above, nint below)
+    {
+        nint window = GetWindow(below, GW_HWNDPREV);
+        for (int count = 0; window != 0 && count < 512; count++, window = GetWindow(window, GW_HWNDPREV))
+            if (window == above) return true;
+        return false;
     }
 
     private static bool IsTopmost(nint window) =>

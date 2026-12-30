@@ -16,14 +16,13 @@ internal sealed class CurtainManager : IDisposable
     private readonly DispatcherQueue _dispatcher;
     private readonly DispatcherQueueTimer _watchdog;
     private readonly DispatcherQueueTimer _hoverTimer;
-    private readonly nint _messageWindow;
     private CurtainSession? _hoverSession;
+    private HoverKeyboardActivity? _hoverKeyboard;
     private readonly HoverTypingState _typingHover = new();
     private CurtainSession? _typingSession;
     private nint _typingFocus, _typingCandidate;
     private long _nextCandidateSearch;
     private HoverTypingSource? _typingSource;
-    private bool _keyboardNotificationsRequested;
     private bool _primaryButtonDown;
     private bool _temporaryRevealSuspended;
     private bool _disposed;
@@ -40,10 +39,9 @@ internal sealed class CurtainManager : IDisposable
     public event Action? CollectionChanged;
     internal event Action<CurtainSession, PixelPoint, nint>? ProtectionMenuRequested;
     internal event Action<CurtainSession>? ClearRegionsChanged;
-    internal CurtainManager(DispatcherQueue dispatcher, nint messageWindow)
+    internal CurtainManager(DispatcherQueue dispatcher)
     {
         _dispatcher = dispatcher;
-        _messageWindow = messageWindow;
         _watchdog = dispatcher.CreateTimer();
         _watchdog.Interval = TimeSpan.FromMilliseconds(300);
         _watchdog.IsRepeating = true;
@@ -138,13 +136,6 @@ internal sealed class CurtainManager : IDisposable
     internal void RefreshHoverTimer()
     {
         bool enabled = !_disposed && _sessions.Values.Any(session => session.HasHoverReveal);
-        if (_keyboardNotificationsRequested != enabled)
-        {
-            _keyboardNotificationsRequested = enabled;
-            if (!HoverInputNative.SetKeyboardNotifications(_messageWindow, enabled))
-                CurtainDiagnostics.Write("overlay.hover-input.registration-failed", CurtainDiagnosticLevel.Warning,
-                    stage: "keyboard-activity", errorCode: Marshal.GetLastPInvokeError());
-        }
         if (enabled)
         {
             if (!_hoverTimer.IsRunning) _hoverTimer.Start();
@@ -152,6 +143,7 @@ internal sealed class CurtainManager : IDisposable
         else
         {
             _hoverTimer.Stop();
+            _hoverKeyboard?.SetEnabled(false);
             _hoverSession?.SampleHoverReveal(null);
             _hoverSession = null;
             _primaryButtonDown = false;
@@ -161,12 +153,25 @@ internal sealed class CurtainManager : IDisposable
 
     private void OnHoverTick(DispatcherQueueTimer sender, object args)
     {
+        bool protectedHover = _sessions.Values.Any(session => session.HasHoverReveal && session.Target.IsClosed);
+        if (protectedHover) _hoverKeyboard ??= new HoverKeyboardActivity();
+        _hoverKeyboard?.SetEnabled(protectedHover);
+        if (!protectedHover)
+        {
+            SetHoverSample(null, null);
+            _primaryButtonDown = false;
+            EndTypingHover();
+            return;
+        }
+
         CurtainSession? hit = null;
         PixelPoint? point = null;
         if (NativeMethods.GetCursorPos(out var cursor))
         {
             point = new PixelPoint(cursor.X, cursor.Y);
             SampleHoverClick(cursor, point.Value);
+            if (_hoverKeyboard?.TakeLatest() is { } activity && activity.Pointer == point.Value)
+                SampleKeyboardActivity(activity, cursor, point.Value);
             if (SampleTypingHover(point.Value)) return;
             nint window = NativeMethods.WindowFromPoint(cursor);
             nint root = window == 0 ? 0 : NativeMethods.GetAncestor(window, NativeMethods.GA_ROOT);
@@ -189,15 +194,12 @@ internal sealed class CurtainManager : IDisposable
         _primaryButtonDown = down;
     }
 
-    internal void OnKeyboardActivity(nint rawInput)
+    private void SampleKeyboardActivity(HoverKeyboardActivity.Sample activity, NativeMethods.Point cursor, PixelPoint point)
     {
-        if (!_keyboardNotificationsRequested || !HoverInputNative.IsKeyboardActivity(rawInput) ||
-            !_sessions.TryGetValue(NativeMethods.GetForegroundWindow().ToInt64(), out var session) ||
+        if (activity.Foreground != NativeMethods.GetForegroundWindow() ||
+            !_sessions.TryGetValue(activity.Foreground.ToInt64(), out var session) ||
             !session.CanSampleHover || session.HoverTargetBounds is not { } bounds ||
-            !NativeMethods.GetCursorPos(out var cursor)) return;
-
-        var point = new PixelPoint(cursor.X, cursor.Y);
-        if (!ClearArea.Contains(bounds, point)) return;
+            !ClearArea.Contains(bounds, point)) return;
         uint thread = session.Target.Identity.ThreadId;
         nint root = NativeMethods.GetAncestor(NativeMethods.WindowFromPoint(cursor), NativeMethods.GA_ROOT);
         if (!session.IsHoverRoot(root) && !HoverInputNative.IsCandidateFor(root, session.Handle, thread) &&
@@ -208,7 +210,7 @@ internal sealed class CurtainManager : IDisposable
         _typingSession = session;
         _typingFocus = info.Focus;
         _nextCandidateSearch = 0;
-        _typingHover.NoteKeyboardInput(point, Environment.TickCount64);
+        _typingHover.NoteKeyboardInput(point, activity.Timestamp);
     }
 
     private bool SampleTypingHover(PixelPoint pointer)
@@ -367,6 +369,7 @@ internal sealed class CurtainManager : IDisposable
         if (_disposed) return;
         _disposed = true;
         RefreshHoverTimer(); _hoverTimer.Tick -= OnHoverTick;
+        _hoverKeyboard?.Dispose();
         _watchdog.Stop(); _watchdog.Tick -= OnTick;
         foreach (var session in _sessions.Values.ToArray()) Remove(session, "AppShutdown", out _);
     }

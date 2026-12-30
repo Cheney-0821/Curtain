@@ -112,11 +112,12 @@ public sealed partial class MainWindow : Window
             () => _manager.Windows.Select(item => (nint)item.Session.Target.Identity.Handle).ToArray());
         _appRuleBinder.RulesChanged += UpdateSummary;
 
-        _picker = new(_manager, DispatcherQueue);
+        var pickerHitTest = new WindowSelectionHitTest(handle);
+        _picker = new(_manager, DispatcherQueue, pickerHitTest);
         _picker.PreviewChanged += OnPickerPreviewChanged;
         _picker.Finished += OnPickFinished;
         _picker.HandoffCompleted += OnPickerHandoffCompleted;
-        _messageHost = new(handle);
+        _messageHost = new(handle, pickerHitTest.HandleMessage);
         _messageHost.Message += OnWindowMessage;
         _messageHost.AfterMessage += OnAfterWindowMessage;
         ResizeInitialWindow(handle);

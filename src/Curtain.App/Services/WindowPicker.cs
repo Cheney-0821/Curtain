@@ -11,8 +11,11 @@ namespace Curtain.App.Services;
 
 internal sealed class WindowPicker : IDisposable
 {
+    private readonly record struct WindowHit(nint Direct, nint Root, nint Target);
+
     private readonly CurtainManager _manager;
     private readonly DispatcherQueue _dispatcher;
+    private readonly WindowSelectionHitTest _hitTest;
     private readonly DispatcherQueueTimer _timer;
     private SelectionOutlineWindow? _outline;
     private SelectionSpotlightWindow? _spotlight;
@@ -23,16 +26,16 @@ internal sealed class WindowPicker : IDisposable
     private bool _f8Down;
     private bool _handoffPending;
     private int _generation;
-    private string? _lastDiagnosticState;
+    private (nint Root, nint Target, string Reason)? _lastDiagnosticState;
     private string _operationId = string.Empty;
     internal string OperationId => _operationId;
     public bool IsActive { get; private set; }
     public event Action<LocalizationMessage>? PreviewChanged;
     public event Func<nint, LocalizationMessage, CurtainSession?>? Finished;
     public event Action? HandoffCompleted;
-    internal WindowPicker(CurtainManager manager, DispatcherQueue dispatcher)
+    internal WindowPicker(CurtainManager manager, DispatcherQueue dispatcher, WindowSelectionHitTest hitTest)
     {
-        _manager = manager; _dispatcher = dispatcher;
+        _manager = manager; _dispatcher = dispatcher; _hitTest = hitTest;
         _timer = dispatcher.CreateTimer();
         _timer.Interval = TimeSpan.FromMilliseconds(50); _timer.IsRepeating = true;
         _timer.Tick += OnTick;
@@ -107,7 +110,7 @@ internal sealed class WindowPicker : IDisposable
             if ((NativeMethods.GetAsyncKeyState(0x1B) & 0x8000) != 0) { Stop(0, "PickerCancelled"); return; }
             if (!NativeMethods.GetCursorPos(out var cursor)) return;
             var point = new PixelPoint(cursor.X, cursor.Y);
-            Update(point);
+            Update(point, out _);
             bool f8 = (NativeMethods.GetAsyncKeyState(0x77) & 0x8000) != 0;
             if (f8 && !_f8Down) Confirm(point);
             _f8Down = f8;
@@ -119,89 +122,94 @@ internal sealed class WindowPicker : IDisposable
             Stop(0, "PickerFailedSafely");
         }
     }
-    private (nint HitWindow, nint RootWindow) RootAt(PixelPoint point)
+    private WindowHit WindowAt(PixelPoint point)
     {
-        nint hit = NativeMethods.WindowFromPoint(new NativeMethods.Point { X = point.X, Y = point.Y });
-        nint root = NativeMethods.GetAncestor(hit, NativeMethods.GA_ROOT);
-        if (root == _outline?.Handle) root = (nint)(_candidate?.Handle ?? 0);
-        return (hit, _manager.ResolveProtectedWindow(root));
+        var (direct, root, selectionRoot) = _hitTest.At(point);
+        nint candidate = selectionRoot == _outline?.Handle ? (nint)(_candidate?.Handle ?? 0) : selectionRoot;
+        return new(direct, root, _manager.ResolveProtectedWindow(candidate));
     }
-    private void Update(PixelPoint point)
+
+    private WindowSelectionResult Update(PixelPoint point, out WindowHit hit)
     {
-        (nint hitWindow, nint root) = RootAt(point);
-        WindowSelectionResult evaluation = WindowSelectionEvaluator.Evaluate(root);
+        hit = WindowAt(point);
+        WindowSelectionResult evaluation = WindowSelectionEvaluator.Evaluate(hit.Target);
         if (!evaluation.IsSelectable)
-        {
-            RecordCandidateState(root, evaluation.ReasonCode,
-                evaluation.Win32Error != 0 ? evaluation.Win32Error : evaluation.HResult, point, hitWindow);
-            _candidate = null; _spotlight?.Update(null); _outline?.Hide();
-            Preview(_hook is null ? "PickerMoveF8" : "PickerMoveClick");
-            return;
-        }
-        if (TargetWindow.Read(root) is not { } identity)
-        {
-            RecordCandidateState(root, "ProcessIdentityUnavailable", 0, point, hitWindow);
-            _candidate = null; _spotlight?.Update(null); _outline?.Hide();
-            Preview(_hook is null ? "PickerMoveF8" : "PickerMoveClick");
-            return;
-        }
-        if (NativeMethods.GetVisibleBounds(root) is not { } bounds)
-        {
-            RecordCandidateState(root, "WindowBoundsUnavailable", Marshal.GetLastPInvokeError(), point, hitWindow);
-            _candidate = null; _spotlight?.Update(null); _outline?.Hide();
-            Preview(_hook is null ? "PickerMoveF8" : "PickerMoveClick");
-            return;
-        }
-        if (_candidate?.Handle != identity.Handle)
-            CurtainDiagnostics.Write("picker.candidate.accepted", operationId: _operationId,
-                stage: "window-from-point-ga-root", reasonCode: "Accepted", hwnd: identity.Handle,
-                windowFromPointHwnd: hitWindow.ToInt64(), targetProcessId: (int)identity.ProcessId,
-                mouseX: point.X, mouseY: point.Y);
-        _lastDiagnosticState = null;
+            return RejectCandidate(hit, point, evaluation);
+        if (TargetWindow.Read(hit.Target) is not { } identity)
+            return RejectCandidate(hit, point, WindowSelectionResult.Reject("ProcessIdentityUnavailable"));
+        if (NativeMethods.GetVisibleBounds(hit.Target) is not { } bounds)
+            return RejectCandidate(hit, point, WindowSelectionResult.Reject("WindowBoundsUnavailable", Marshal.GetLastPInvokeError()));
+
+        RecordCandidateState(hit, point, evaluation);
         _candidate = identity;
-        int dpi = Math.Max(96, (int)NativeMethods.GetDpiForWindow(root));
+        int dpi = Math.Max(96, (int)NativeMethods.GetDpiForWindow(hit.Target));
         _spotlight?.Update(bounds, dpi);
         _outline?.Show(bounds, dpi);
-        Preview(_hook is null ? "PickerTargetF8" : "PickerTargetClick", NativeMethods.TitleOf(root));
+        Preview(_hook is null ? "PickerTargetF8" : "PickerTargetClick", NativeMethods.TitleOf(hit.Target));
+        return evaluation;
     }
+
+    private WindowSelectionResult RejectCandidate(WindowHit hit, PixelPoint point, WindowSelectionResult evaluation)
+    {
+        RecordCandidateState(hit, point, evaluation);
+        _candidate = null;
+        _spotlight?.Update(null);
+        _outline?.Hide();
+        Preview(_hook is null ? "PickerMoveF8" : "PickerMoveClick");
+        return evaluation;
+    }
+
     private void Confirm(PixelPoint point)
     {
-        Update(point);
+        WindowSelectionResult evaluation = Update(point, out WindowHit hit);
         if (_candidate is not { } identity)
         {
-            CurtainDiagnostics.Write("picker.confirm.rejected", CurtainDiagnosticLevel.Warning,
-                operationId: _operationId, stage: "confirm", reasonCode: "NoSelectableCandidate",
-                mouseX: point.X, mouseY: point.Y);
+            WriteDecision("picker.confirm.rejected", "confirm", hit, point, evaluation.ReasonCode,
+                CurtainDiagnosticLevel.Warning, evaluation.Win32Error != 0 ? evaluation.Win32Error : evaluation.HResult);
             return;
         }
         if (!TargetWindow.Matches(identity))
         {
-            CurtainDiagnostics.Write("picker.confirm.rejected", CurtainDiagnosticLevel.Warning,
-                operationId: _operationId, stage: "confirm", reasonCode: "TargetChangedBeforeConfirm",
-                hwnd: identity.Handle, targetProcessId: (int)identity.ProcessId, mouseX: point.X, mouseY: point.Y);
+            WriteDecision("picker.confirm.rejected", "confirm", hit, point, "TargetChangedBeforeConfirm",
+                CurtainDiagnosticLevel.Warning);
             return;
         }
         if (_manager.HasSession(identity))
         {
+            WriteDecision("picker.confirm.rejected", "confirm", hit, point, "AlreadyAdded");
             Stop(0, "PickerAlreadyAdded");
             return;
         }
-        CurtainDiagnostics.Write("picker.confirmed", operationId: _operationId,
-            stage: "confirm", reasonCode: "Success", hwnd: identity.Handle,
-            targetProcessId: (int)identity.ProcessId, mouseX: point.X, mouseY: point.Y);
+        WriteDecision("picker.confirmed", "confirm", hit, point, "Success");
         Stop((nint)identity.Handle, "PickerConfirmed");
     }
 
-    private void RecordCandidateState(nint hwnd, string reasonCode, int errorCode, PixelPoint point, nint hitWindow)
+    private void RecordCandidateState(WindowHit hit, PixelPoint point, WindowSelectionResult evaluation)
     {
-        string state = $"{hwnd.ToInt64()}:{reasonCode}";
+        var state = (hit.Root, hit.Target, evaluation.ReasonCode);
         if (_lastDiagnosticState == state) return;
         _lastDiagnosticState = state;
-        CurtainDiagnostics.Write("picker.candidate.rejected", CurtainDiagnosticLevel.Information,
-            operationId: _operationId, stage: "window-from-point-ga-root", reasonCode: reasonCode,
-            hwnd: hwnd.ToInt64(), windowFromPointHwnd: hitWindow.ToInt64(), errorCode: errorCode,
-            mouseX: point.X, mouseY: point.Y);
+        WriteDecision(evaluation.IsSelectable ? "picker.candidate.accepted" : "picker.candidate.rejected",
+            "window-from-point-ga-root", hit, point, evaluation.ReasonCode,
+            errorCode: evaluation.Win32Error != 0 ? evaluation.Win32Error : evaluation.HResult);
     }
+
+    private void WriteDecision(string eventName, string stage, WindowHit hit, PixelPoint point, string reason,
+        CurtainDiagnosticLevel level = CurtainDiagnosticLevel.Information, int errorCode = 0)
+    {
+        if (!CurtainDiagnostics.IsEnabled) return;
+        var direct = WindowDiagnosticIdentity.Read(hit.Direct);
+        var target = hit.Target == hit.Direct ? direct : WindowDiagnosticIdentity.Read(hit.Target);
+        nint owner = hit.Root == 0 ? 0 : NativeMethods.GetWindow(hit.Root, NativeMethods.GW_OWNER);
+        var bounds = NativeMethods.GetVisibleBounds(hit.Root).GetValueOrDefault();
+        CurtainDiagnostics.Write(eventName, level, operationId: _operationId, stage: stage, reasonCode: reason,
+            hwnd: hit.Target.ToInt64(), windowFromPointHwnd: hit.Direct.ToInt64(), relatedHwnd: hit.Root.ToInt64(),
+            ownerHwnd: owner.ToInt64(), targetProcessId: target.ProcessId, processName: target.ProcessName,
+            windowClass: target.WindowClass, hitProcessId: direct.ProcessId, hitProcessName: direct.ProcessName,
+            hitWindowClass: direct.WindowClass, errorCode: errorCode, mouseX: point.X, mouseY: point.Y,
+            left: bounds.Left, top: bounds.Top, width: bounds.Width, height: bounds.Height);
+    }
+
     private void Preview(string key, params object?[] arguments)
     {
         if (_lastPreview is { } last && last.Key == key && last.Arguments.SequenceEqual(arguments)) return;

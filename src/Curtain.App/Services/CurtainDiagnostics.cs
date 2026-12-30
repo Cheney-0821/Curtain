@@ -2,6 +2,7 @@
 using System.ComponentModel;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Curtain.App.Services;
 
@@ -44,7 +45,11 @@ internal sealed record CurtainDiagnosticEntry(
     string GitCommit,
     string BuildId,
     string AppSessionId,
-    DateTimeOffset AppSessionStartedAtUtc);
+    DateTimeOffset AppSessionStartedAtUtc,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int HitProcessId,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? HitProcessName,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? HitWindowClass,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? WindowClass);
 
 /// <summary>
 /// Release-safe structured local diagnostics. This deliberately has no arbitrary message,
@@ -71,6 +76,7 @@ internal static class CurtainDiagnostics
     { lock (Gate) return string.Equals(path, _activeEtwPath, StringComparison.OrdinalIgnoreCase); }
     private static bool _initialized;
     private static volatile bool _enabled = true;
+    internal static bool IsEnabled => _enabled;
 
     internal static void SetEnabled(bool enabled)
     {
@@ -161,7 +167,11 @@ internal static class CurtainDiagnostics
         double metricValue = 0,
         string? processName = null,
         string? sessionId = null,
-        string? ruleId = null)
+        string? ruleId = null,
+        int hitProcessId = 0,
+        string? hitProcessName = null,
+        string? hitWindowClass = null,
+        string? windowClass = null)
     {
         if (!_enabled) return;
         string safeEvent = SafeCode(eventName, "event.unknown");
@@ -193,7 +203,9 @@ internal static class CurtainDiagnostics
             mouseY,
             SafeCode(metricName, string.Empty),
             double.IsFinite(metricValue) && Math.Abs(metricValue) <= 1_000_000 ? metricValue : 0,
-            SafeCode(processName, string.Empty),
+            safeEvent.StartsWith("picker.", StringComparison.Ordinal)
+                ? WindowDiagnosticIdentity.SafeProcessName(processName) ?? string.Empty
+                : SafeCode(processName, string.Empty),
             SafeCode(sessionId, string.Empty),
             SafeCode(ruleId, string.Empty),
             AppBuildIdentity.Current.ProductVersion,
@@ -201,7 +213,11 @@ internal static class CurtainDiagnostics
             AppBuildIdentity.Current.GitCommit,
             AppBuildIdentity.Current.BuildId,
             AppDiagnosticSession.Current.AppSessionId,
-            AppDiagnosticSession.Current.AppSessionStartedAtUtc);
+            AppDiagnosticSession.Current.AppSessionStartedAtUtc,
+            hitProcessId,
+            WindowDiagnosticIdentity.SafeProcessName(hitProcessName),
+            WindowDiagnosticIdentity.SafeWindowClass(hitWindowClass),
+            WindowDiagnosticIdentity.SafeWindowClass(windowClass));
 
         lock (Gate)
         {
@@ -217,10 +233,11 @@ internal static class CurtainDiagnostics
                     left, top, width, height, mouseX, mouseY,
                     SafeCode(metricName, string.Empty),
                     double.IsFinite(metricValue) && Math.Abs(metricValue) <= 1_000_000 ? metricValue : 0,
-                    SafeCode(processName, string.Empty),
+                    entry.ProcessName,
                     SafeCode(sessionId, string.Empty), SafeCode(ruleId, string.Empty),
                     entry.ProductVersion, entry.FileVersion, entry.GitCommit, entry.BuildId, entry.AppSessionId,
-                    entry.AppSessionStartedAtUtc.ToString("O"), entry.ApplicationProcessId);
+                    entry.AppSessionStartedAtUtc.ToString("O"), entry.ApplicationProcessId, entry.HitProcessId,
+                    entry.HitProcessName ?? string.Empty, entry.HitWindowClass ?? string.Empty, entry.WindowClass ?? string.Empty);
             }
             catch (Exception ex)
             {

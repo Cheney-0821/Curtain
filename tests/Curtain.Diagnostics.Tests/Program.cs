@@ -159,6 +159,45 @@ using (var record = JsonDocument.Parse(identityLine))
     using var safeRecord = JsonDocument.Parse(sanitizedOutput.ToArray());
     Check(safeRecord.RootElement.GetProperty("buildId").GetString() == Field(identity, "BuildId") && safeRecord.RootElement.GetProperty("appSessionId").GetString() == Field(appSession, "AppSessionId"), "bundle sanitization preserves original build and session identity");
 }
+var pickerFields = new Dictionary<string, object?>
+{
+    ["eventName"] = "picker.confirmed", ["operationId"] = "picker-test", ["stage"] = "confirm",
+    ["hwnd"] = 400L, ["windowFromPointHwnd"] = 200L, ["relatedHwnd"] = 300L,
+    ["targetProcessId"] = 1234, ["processName"] = "Chrome", ["windowClass"] = "Chrome_WidgetWin_1",
+    ["hitProcessId"] = 2345, ["hitProcessName"] = "Curtain", ["hitWindowClass"] = "WinUIDesktopWin32WindowClass",
+    ["left"] = -1000, ["top"] = 200, ["width"] = 700, ["height"] = 550, ["mouseX"] = -1001, ["mouseY"] = 400
+};
+var pickerArgs = write.GetParameters().Select(parameter =>
+    pickerFields.TryGetValue(parameter.Name!, out var value) ? value : parameter.DefaultValue).ToArray();
+write.Invoke(null, pickerArgs);
+using (var entry = JsonDocument.Parse("""
+    {"timestampUtc":"2026-11-05T00:00:00Z","eventName":"picker.confirm.rejected","level":"warning",
+     "processName":"PrivateApplication","hitProcessName":"PrivateProcess","hitWindowClass":"PrivateClass",
+     "windowClass":"PrivateTargetClass","windowTitle":"PrivateWindowTitle","executablePath":"C:\\PrivateProgram.exe"}
+    """))
+using (var output = new MemoryStream())
+{
+    Check((bool)sanitize.Invoke(null, [output, entry.RootElement])!, "legacy log input still accepts a picker event");
+    using var safe = JsonDocument.Parse(output.ToArray());
+    Check(new[] { "processName", "hitProcessName", "windowClass", "hitWindowClass" }.All(field =>
+        safe.RootElement.GetProperty(field).GetString() == "other") &&
+        !safe.RootElement.GetRawText().Contains("Private", StringComparison.Ordinal),
+        "picker exports replace unrecognized process and class names and strip titles and paths");
+}
+var etwNormalizer = app.GetType("Curtain.App.Services.EtwTraceExporter", true)!.GetMethod("NormalizeCurtainEvent", methods)!;
+var syntheticPicker = System.Xml.Linq.XElement.Parse("""
+    <Event><System><Provider Name="Curtain-Privacy"/><EventID>1</EventID></System><EventData>
+    <Data Name="eventName">picker.confirmed</Data><Data Name="processName">chrome</Data>
+    <Data Name="windowClass">Chrome_WidgetWin_1</Data><Data Name="hitProcessId">2345</Data>
+    <Data Name="hitProcessName">PrivateProcess</Data><Data Name="hitWindowClass">PrivateClass</Data>
+    <Data Name="windowTitle">PrivateWindowTitle</Data></EventData></Event>
+    """);
+var safePicker = (System.Xml.Linq.XElement)etwNormalizer.Invoke(null, [syntheticPicker])!;
+Check((string?)safePicker.Attribute("windowClass") == "Chrome_WidgetWin_1" &&
+    (string?)safePicker.Attribute("hitProcessId") == "2345" &&
+    (string?)safePicker.Attribute("hitProcessName") == "other" &&
+    (string?)safePicker.Attribute("hitWindowClass") == "other" && !safePicker.ToString().Contains("Private"),
+    "ETW export preserves picker metadata with the same identity allowlist");
 File.WriteAllText(Path.Combine(data, "settings.json"), """
     {"SchemaVersion":1,"WindowProtection":{"HoverReveal":2,"HoverRadius":144},
      "Hotkey":{"Enabled":true,"Modifiers":6,"VirtualKey":117}}
@@ -184,6 +223,22 @@ using (var zip = System.IO.Compression.ZipFile.OpenRead(Field(bundle, "ArchivePa
     Check(new[] { summary, environment, manifest }.All(x => x.RootElement.GetProperty("schemaVersion").GetInt32() == 2), "all three diagnostic schemas upgraded");
     Check(new[] { summary, environment, manifest }.All(x => x.RootElement.GetProperty("versionIdentity").GetProperty("productVersion").GetString() == expectedVersion), "summary environment and manifest share identity");
     Check(summary.RootElement.GetProperty("structuredLogWindowHours").GetInt32() == 24 && summary.RootElement.GetProperty("windowsEventWindowDays").GetInt32() == 7, "collection windows explicit");
+    using (var zipLogs = new StreamReader(zip.Entries.Single(entry => entry.FullName.StartsWith("logs/") && entry.Name.EndsWith(".jsonl")).Open()))
+    using (var picker = JsonDocument.Parse(zipLogs.ReadToEnd().Split('\n').Single(line => line.Contains("\"picker-test\""))))
+    {
+        var selection = picker.RootElement;
+        Check(selection.GetProperty("windowFromPointHwnd").GetInt64() == 200 && selection.GetProperty("relatedHwnd").GetInt64() == 300 &&
+            selection.GetProperty("hwnd").GetInt64() == 400 && selection.GetProperty("hitProcessId").GetInt32() == 2345 &&
+            selection.GetProperty("targetProcessId").GetInt32() == 1234 && selection.GetProperty("processName").GetString() == "chrome" &&
+            selection.GetProperty("hitProcessName").GetString() == "curtain" &&
+            selection.GetProperty("windowClass").GetString() == "Chrome_WidgetWin_1" &&
+            selection.GetProperty("hitWindowClass").GetString() == "WinUIDesktopWin32WindowClass",
+            "diagnostic ZIP correlates the actual hit, original root and selected Chrome window");
+        Check(selection.GetProperty("left").GetInt32() == -1000 && selection.GetProperty("top").GetInt32() == 200 &&
+            selection.GetProperty("width").GetInt32() == 700 && selection.GetProperty("height").GetInt32() == 550 &&
+            selection.GetProperty("mouseX").GetInt32() == -1001 && selection.GetProperty("mouseY").GetInt32() == 400,
+            "diagnostic ZIP preserves the hit window's visible frame and cursor coordinates across monitors");
+    }
     using var settings = ReadJson("system/settings-status.json");
     using var rules = ReadJson("system/protected-rules-status.json");
     var defaults = settings.RootElement.GetProperty("windowProtection");
@@ -205,6 +260,8 @@ using (var zip = System.IO.Compression.ZipFile.OpenRead(Field(bundle, "ArchivePa
     }
 }
 using var listener = new CaptureListener(expectedVersion);
+write.Invoke(null, pickerArgs);
+Check(listener.PickerPayloadSeen, "ETW provider exposes the versioned picker fields");
 using var cancel = new CancellationTokenSource();
 Task[] writers = Enumerable.Range(0, 6).Select(_ => Task.Run(() =>
 {
@@ -296,6 +353,7 @@ sealed class CaptureListener(string productVersion) : EventListener
 {
     private int _count;
     public bool IdentityPayloadSeen;
+    public bool PickerPayloadSeen;
     private int _recordCount, _stateCount;
     public int RecordCount => Volatile.Read(ref _recordCount);
     public int StateCount => Volatile.Read(ref _stateCount);
@@ -304,6 +362,10 @@ sealed class CaptureListener(string productVersion) : EventListener
     { if (source.Name == "Curtain-Privacy") EnableEvents(source, EventLevel.Verbose, EventKeywords.All); }
     protected override void OnEventWritten(EventWrittenEventArgs data)
     { if (data.EventId == 1 && data.PayloadNames is not null && data.Payload is not null)
-        IdentityPayloadSeen |= data.PayloadNames.Contains("appSessionId") && data.PayloadNames.Contains("productVersion") && data.Payload.Contains(productVersion);
+      {
+          IdentityPayloadSeen |= data.PayloadNames.Contains("appSessionId") && data.PayloadNames.Contains("productVersion") && data.Payload.Contains(productVersion);
+          PickerPayloadSeen |= data.Version == 3 && data.PayloadNames.Contains("hitProcessId") &&
+              data.PayloadNames.Contains("windowClass") && data.Payload.Contains("Chrome_WidgetWin_1");
+      }
       if (data.EventId is 1 or 2) { Interlocked.Increment(ref _count); if (data.EventId == 1) Interlocked.Increment(ref _recordCount); else Interlocked.Increment(ref _stateCount); } else if (data.EventId == 0) Console.WriteLine("PROVIDER_SCHEMA_ERROR=" + string.Join(";", data.Payload ?? new System.Collections.ObjectModel.ReadOnlyCollection<object?>([]))); }
 }

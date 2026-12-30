@@ -19,7 +19,7 @@ public sealed class CurtainEventSource : EventSource
         public const EventKeywords Diagnostics = (EventKeywords)1;
     }
 
-    [Event(1, Version = 2, Level = EventLevel.Informational, Keywords = Keywords.Diagnostics)]
+    [Event(1, Version = 3, Level = EventLevel.Informational, Keywords = Keywords.Diagnostics)]
     public void DiagnosticRecord(
         string eventName,
         string level,
@@ -49,7 +49,11 @@ public sealed class CurtainEventSource : EventSource
         string buildId,
         string appSessionId,
         string appSessionStartedAtUtc,
-        int applicationProcessId)
+        int applicationProcessId,
+        int hitProcessId,
+        string hitProcessName,
+        string hitWindowClass,
+        string windowClass)
     {
         if (IsEnabled())
             WriteEvent(1, new object?[]
@@ -58,7 +62,8 @@ public sealed class CurtainEventSource : EventSource
                 ownerHwnd, relatedHwnd, targetProcessId, errorCode,
                 left, top, width, height, mouseX, mouseY, metricName, metricValue,
                 processName, sessionId, ruleId, productVersion, fileVersion, gitCommit, buildId,
-                appSessionId, appSessionStartedAtUtc, applicationProcessId
+                appSessionId, appSessionStartedAtUtc, applicationProcessId,
+                hitProcessId, hitProcessName, hitWindowClass, windowClass
             });
     }
 

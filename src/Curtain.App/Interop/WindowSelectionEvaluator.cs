@@ -22,8 +22,8 @@ internal static class WindowSelectionEvaluator
         if (!NativeMethods.IsWindowVisible(hwnd)) return WindowSelectionResult.Reject("WindowNotVisible");
 
         uint threadId = NativeMethods.GetWindowThreadProcessId(hwnd, out uint processId);
-        if (threadId == 0 || processId == 0 || processId == (uint)Environment.ProcessId)
-            return WindowSelectionResult.Reject("WindowNotExternal");
+        if (threadId == 0 || processId == 0) return WindowSelectionResult.Reject("WindowProcessUnavailable");
+        if (processId == (uint)Environment.ProcessId) return WindowSelectionResult.Reject("CurtainWindow");
         if (NativeMethods.IsIconic(hwnd)) return WindowSelectionResult.Reject("WindowMinimized");
         if (!NativeMethods.IsWindowEnabled(hwnd)) return WindowSelectionResult.Reject("WindowDisabled");
         if (NativeMethods.IsHungAppWindow(hwnd)) return WindowSelectionResult.Reject("WindowHung");

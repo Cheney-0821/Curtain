@@ -152,11 +152,13 @@ internal sealed partial class CurtainSession : IDisposable
     private void AssignOverlayOwner(nint overlay, string stage)
     {
         if (NativeMethods.SetOverlayOwner(overlay, Handle, out int errorCode)) return;
+        var target = CurtainDiagnostics.IsEnabled ? WindowDiagnosticIdentity.Read(Handle) : default;
         CurtainDiagnostics.Write("session.overlay.owner-failed", CurtainDiagnosticLevel.Warning,
-            operationId: _operationId, stage: stage, reasonCode: NativeMethods.ClassOf(Handle),
+            operationId: _operationId, stage: stage, reasonCode: "OwnerAssignmentFailed",
             hwnd: overlay.ToInt64(), ownerHwnd: Handle.ToInt64(),
             relatedHwnd: NativeMethods.GetWindow(overlay, NativeMethods.GW_OWNER).ToInt64(),
             targetProcessId: (int)Target.Identity.ProcessId, errorCode: errorCode,
+            processName: target.ProcessName, windowClass: target.WindowClass,
             sessionId: SessionId, ruleId: _ruleId);
         if (errorCode != 0)
             throw new System.ComponentModel.Win32Exception(errorCode, "无法设置保护窗口的归属，未完成绑定。");

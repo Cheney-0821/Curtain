@@ -411,7 +411,20 @@ internal sealed class DiagnosticBundleBuilder
             WriteSafeNumber(writer, root, "mouseY");
             WriteSafeString(writer, root, "metricName");
             WriteSafeDouble(writer, root, "metricValue");
-            WriteSafeString(writer, root, "processName");
+            if (eventName.StartsWith("picker.", StringComparison.Ordinal))
+            {
+                if (TrySafeString(root, "processName", out string name) && WindowDiagnosticIdentity.SafeProcessName(name) is { } safe)
+                    writer.WriteString("processName", safe);
+            }
+            else WriteSafeString(writer, root, "processName");
+            WriteSafeNumber(writer, root, "hitProcessId");
+            if (TrySafeString(root, "hitProcessName", out string hitName) && WindowDiagnosticIdentity.SafeProcessName(hitName) is { } hitProcess)
+                writer.WriteString("hitProcessName", hitProcess);
+            foreach (string field in new[] { "hitWindowClass", "windowClass" })
+            {
+                if (TrySafeString(root, field, out string windowClass) && WindowDiagnosticIdentity.SafeWindowClass(windowClass) is { } label)
+                    writer.WriteString(field, label);
+            }
             WriteSafeString(writer, root, "sessionId");
             WriteSafeString(writer, root, "ruleId");
             foreach (string field in new[] { "productVersion", "fileVersion", "gitCommit", "buildId", "appSessionId" })

@@ -99,7 +99,20 @@ internal static class EtwTraceExporter
         AddSafeCode(normalized, data, "operationId", "operationId");
         AddSafeCode(normalized, data, "stage", "stage");
         AddSafeCode(normalized, data, "reasonCode", "reasonCode");
-        AddSafeCode(normalized, data, "processName", "processName");
+        if (data.TryGetValue("eventName", out string? eventName) && eventName.StartsWith("picker.", StringComparison.Ordinal))
+        {
+            if (data.TryGetValue("processName", out string? name) && WindowDiagnosticIdentity.SafeProcessName(name) is { } safe)
+                normalized.SetAttributeValue("processName", safe);
+        }
+        else AddSafeCode(normalized, data, "processName", "processName");
+        AddInt64(normalized, data, "hitProcessId", "hitProcessId");
+        if (data.TryGetValue("hitProcessName", out string? hitName) && WindowDiagnosticIdentity.SafeProcessName(hitName) is { } hitProcess)
+            normalized.SetAttributeValue("hitProcessName", hitProcess);
+        foreach (string field in new[] { "hitWindowClass", "windowClass" })
+        {
+            if (data.TryGetValue(field, out string? windowClass) && WindowDiagnosticIdentity.SafeWindowClass(windowClass) is { } label)
+                normalized.SetAttributeValue(field, label);
+        }
         AddSafeCode(normalized, data, "sessionId", "sessionId");
         AddSafeCode(normalized, data, "ruleId", "ruleId");
         foreach (string field in new[] { "productVersion", "fileVersion", "gitCommit", "buildId", "appSessionId" })

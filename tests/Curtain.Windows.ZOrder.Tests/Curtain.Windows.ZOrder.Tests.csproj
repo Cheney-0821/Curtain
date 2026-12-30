@@ -11,6 +11,8 @@
     <Compile Include="../../src/Curtain.App/Interop/HoverInputNative.cs" Link="HoverInputNative.cs" />
     <Compile Include="../../src/Curtain.App/Interop/PrivacyNative.cs" Link="PrivacyNative.cs" />
     <Compile Include="../../src/Curtain.App/Interop/WindowSelectionEvaluator.cs" Link="WindowSelectionEvaluator.cs" />
+    <Compile Include="../../src/Curtain.App/Interop/WindowSelectionHitTest.cs" Link="WindowSelectionHitTest.cs" />
     <Compile Include="../../src/Curtain.App/Interop/WindowSelectionResult.cs" Link="WindowSelectionResult.cs" />
+    <Compile Include="../../src/Curtain.App/Services/WindowMessageHost.cs" Link="WindowMessageHost.cs" />
   </ItemGroup>
 </Project>

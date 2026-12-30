@@ -1,11 +1,13 @@
 using System.Runtime.InteropServices;
 using Curtain.App.Interop;
+using Curtain.App.Services;
 using Curtain.Core.Geometry;
 using Curtain.Core.Protection;
 using Curtain.Core.Sessions;
 
 NativeZOrderCheck.Run();
 NativeZOrderCheck.CheckTypingCandidate();
+NativeZOrderCheck.CheckSelectionResizeBorder();
 
 internal static class NativeZOrderCheck
 {
@@ -13,6 +15,10 @@ internal static class NativeZOrderCheck
     private static extern nint CreateWindowExW(uint exStyle, string className, string title,
         uint style, int x, int y, int width, int height, nint parent, nint menu, nint instance, nint data);
     [DllImport("user32.dll")] private static extern bool DestroyWindow(nint hwnd);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern nint CreateDesktopW(string name, nint device, nint mode, uint flags, uint access, nint attributes);
+    [DllImport("user32.dll")] private static extern bool CloseDesktop(nint desktop);
+    [DllImport("user32.dll")] private static extern bool SetThreadDesktop(nint desktop);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern ushort RegisterClassW(ref TestWindowClass windowClass);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern bool UnregisterClassW(string name, nint instance);
     [DllImport("user32.dll")] private static extern nint DefWindowProcW(nint hwnd, uint message, nint wParam, nint lParam);
@@ -239,6 +245,72 @@ internal static class NativeZOrderCheck
             if (other != 0) DestroyWindow(other);
             if (owner != 0) DestroyWindow(owner);
             UnregisterClassW(candidateClass, module);
+        }
+    }
+
+    internal static void CheckSelectionResizeBorder()
+    {
+        nint desktop = CreateDesktopW("CurtainPickerTest_" + Guid.NewGuid().ToString("N"), 0, 0, 0, 0x01ff, 0);
+        Check(desktop != 0, "picker fixtures use a private desktop");
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                if (!SetThreadDesktop(desktop)) throw new InvalidOperationException("Cannot attach to picker test desktop");
+                CheckSelectionResizeBorderOnDesktop();
+            }
+            catch (Exception error) { failure = error; }
+        });
+        try { thread.Start(); thread.Join(); }
+        finally { CloseDesktop(desktop); }
+        if (failure is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failure);
+    }
+
+    private static void CheckSelectionResizeBorderOnDesktop()
+    {
+        const string fixtureClass = "Curtain.Picker.ResizeBorder.Test";
+        const uint popup = 0x80000000;
+        const uint overlapped = 0x00CF0000;
+        const uint showWithoutActivation = NativeMethods.SWP_NOACTIVATE | NativeMethods.SWP_SHOWWINDOW;
+        var display = PrivacyNative.Displays()[0];
+        int left = display.Left + 80, top = display.Top + 80;
+        nint foreground = NativeMethods.GetForegroundWindow();
+        nint module = GetModuleHandleW(null);
+        var windowClass = new TestWindowClass { Name = fixtureClass, Instance = module,
+            Procedure = Marshal.GetFunctionPointerForDelegate(DefaultProcedure) };
+        Check(RegisterClassW(ref windowClass) != 0, "picker fixture class registered");
+        nint target = 0, main = 0;
+        try
+        {
+            target = CreateWindowExW((uint)NativeMethods.WS_EX_NOACTIVATE, fixtureClass, "", popup,
+                left, top, 520, 420, 0, 0, module, 0);
+            main = CreateWindowExW((uint)NativeMethods.WS_EX_NOACTIVATE, fixtureClass, "", overlapped,
+                left + 100, top + 60, 320, 300, 0, 0, module, 0);
+            Check(target != 0 && main != 0, "picker fixtures created");
+            var hitTest = new WindowSelectionHitTest(main);
+            using var messages = new WindowMessageHost(main, hitTest.HandleMessage);
+            Check(NativeMethods.SetWindowPos(target, -1, left, top, 520, 420, showWithoutActivation) &&
+                NativeMethods.SetWindowPos(main, -1, left + 100, top + 60, 320, 300, showWithoutActivation),
+                "picker fixtures shown in overlapping Z-order");
+            PixelRect visible = NativeMethods.GetVisibleBounds(main) ?? throw new InvalidOperationException("No picker frame");
+            var edge = new PixelPoint(visible.Left - 1, visible.Top + visible.Height / 2);
+            Check(hitTest.At(new(left + 20, edge.Y)).SelectionRoot == target, "exposed background window remains selectable");
+            var atEdge = hitTest.At(edge);
+            Check(atEdge.Direct == main && atEdge.Root == main && atEdge.SelectionRoot == target,
+                "the invisible resize border does not block the target during selection");
+            Check(hitTest.At(new(visible.Left + 30, edge.Y)).SelectionRoot == main,
+                "the visible foreground window blocks selection behind it");
+            Check(NativeMethods.WindowFromPoint(new() { X = edge.X, Y = edge.Y }) == main &&
+                NativeMethods.IsWindowVisible(main) && NativeMethods.GetVisibleBounds(main) == visible &&
+                NativeMethods.GetForegroundWindow() == foreground,
+                "selection preserves normal resize hit testing, visibility, geometry and focus");
+        }
+        finally
+        {
+            if (main != 0) DestroyWindow(main);
+            if (target != 0) DestroyWindow(target);
+            UnregisterClassW(fixtureClass, module);
         }
     }
 

@@ -13,10 +13,10 @@
   <img alt="Windows x64" src="https://img.shields.io/badge/Windows-x64-0078D4?style=flat-square" />
   <img alt="WinUI 3" src="https://img.shields.io/badge/WinUI-3-536DFE?style=flat-square" />
   <img alt=".NET 10" src="https://img.shields.io/badge/.NET-10-6A4C93?style=flat-square" />
-  <img alt="Stable 1.0.1" src="https://img.shields.io/badge/release-稳定版%201.0.1-2e8b57?style=flat-square" />
+  <img alt="Stable 1.0.2" src="https://img.shields.io/badge/release-稳定版%201.0.2-2e8b57?style=flat-square" />
 </p>
 
-**[下载 Windows 稳定版](https://curtain-updates.cheneylab.cn/beta/CurtainPrivacy-1.0.1-Setup.exe)** · **[GitHub 发布页](https://github.com/Cheney-0821/Curtain/releases/tag/v1.0.1)** · **[English](README.md)**
+**[下载 Windows 稳定版](https://curtain-updates.cheneylab.cn/beta/CurtainPrivacy-1.0.2-Setup.exe)** · **[GitHub 发布页](https://github.com/Cheney-0821/Curtain/releases/tag/v1.0.2)** · **[English](README.md)**
 
 <sub>Windows x64 · 稳定版 · 支持 Windows 10 与 Windows 11</sub>
 
@@ -115,7 +115,7 @@ Curtain 是一种**视觉隐私遮罩**，并非 Windows 系统锁屏，也不�
 
 Curtain 源码已在 GitHub 公开，并采用 **GPL-3.0-only** 许可证。欢迎通过 [GitHub Issues](https://github.com/Cheney-0821/Curtain/issues) 报告问题或提出改进建议。
 
-当前稳定版安装包与应用内更新源由上方官方更新域名提供。请查看 [GitHub 发布页](https://github.com/Cheney-0821/Curtain/releases/tag/v1.0.1) 获取版本说明、源码提交 SHA、资产校验值及 GitHub 下载。
+当前稳定版安装包与应用内更新源由上方官方更新域名提供。请查看 [GitHub 发布页](https://github.com/Cheney-0821/Curtain/releases/tag/v1.0.2) 获取版本说明、源码提交 SHA、资产校验值及 GitHub 下载。
 
 ## 许可
 

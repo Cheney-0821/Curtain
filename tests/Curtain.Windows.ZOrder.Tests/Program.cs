@@ -5,6 +5,7 @@ using Curtain.Core.Protection;
 using Curtain.Core.Sessions;
 
 NativeZOrderCheck.Run();
+NativeZOrderCheck.CheckTypingCandidate();
 
 internal static class NativeZOrderCheck
 {
@@ -12,6 +13,24 @@ internal static class NativeZOrderCheck
     private static extern nint CreateWindowExW(uint exStyle, string className, string title,
         uint style, int x, int y, int width, int height, nint parent, nint menu, nint instance, nint data);
     [DllImport("user32.dll")] private static extern bool DestroyWindow(nint hwnd);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern ushort RegisterClassW(ref TestWindowClass windowClass);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern bool UnregisterClassW(string name, nint instance);
+    [DllImport("user32.dll")] private static extern nint DefWindowProcW(nint hwnd, uint message, nint wParam, nint lParam);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern nint GetModuleHandleW(string? name);
+
+    [UnmanagedFunctionPointer(CallingConvention.Winapi)]
+    private delegate nint WindowProc(nint hwnd, uint message, nint wParam, nint lParam);
+    private static readonly WindowProc DefaultProcedure = DefWindowProcW;
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct TestWindowClass
+    {
+        public uint Style;
+        public nint Procedure;
+        public int ClassExtra, WindowExtra;
+        public nint Instance, Icon, Cursor, Background;
+        public string? Menu, Name;
+    }
 
     private static void Check(bool passed, string name)
     {
@@ -172,6 +191,54 @@ internal static class NativeZOrderCheck
             if (pin != 0) DestroyWindow(pin);
             if (overlay != 0) DestroyWindow(overlay);
             if (target != 0) DestroyWindow(target);
+        }
+    }
+
+    internal static void CheckTypingCandidate()
+    {
+        const string candidateClass = "Microsoft.IME.UIManager.CandidateWindow.Host";
+        const uint popup = 0x80000000, noActivateTool = 0x08000080;
+        var module = GetModuleHandleW(null);
+        var windowClass = new TestWindowClass { Name = candidateClass, Instance = module,
+            Procedure = Marshal.GetFunctionPointerForDelegate(DefaultProcedure) };
+        Check(RegisterClassW(ref windowClass) != 0, "IME candidate fixture class registered");
+        var display = PrivacyNative.Displays()[0];
+        int left = display.Left - 2200, top = display.Top - 1600;
+        var bounds = new PixelRect(left, top, left + 480, top + 320);
+        nint owner = 0, other = 0, candidate = 0;
+        try
+        {
+            owner = CreateWindowExW(noActivateTool, "STATIC", "", popup, left, top, 480, 320, 0, 0, module, 0);
+            other = CreateWindowExW(noActivateTool, "STATIC", "", popup, left, top, 480, 320, 0, 0, module, 0);
+            candidate = CreateWindowExW(noActivateTool, candidateClass, "", popup, left + 30, top + 140,
+                200, 38, owner, 0, module, 0);
+            Check(owner != 0 && other != 0 && candidate != 0, "IME fixture uses controlled native windows");
+            NativeMethods.ShowWindow(owner, NativeMethods.SW_SHOWNOACTIVATE);
+            NativeMethods.ShowWindow(candidate, NativeMethods.SW_SHOWNOACTIVATE);
+            uint thread = NativeMethods.GetWindowThreadProcessId(owner, out _);
+            bool registered = HoverInputNative.SetKeyboardNotifications(owner, true);
+            bool unregistered = HoverInputNative.SetKeyboardNotifications(owner, false);
+            Check(registered && unregistered, "keyboard activity can be started and stopped for this process");
+            Check(HoverInputNative.IsCandidateFor(candidate, owner, thread) &&
+                !HoverInputNative.IsCandidateFor(candidate, other, thread),
+                "IME candidate belongs only to its edit window, including when another window shares its thread");
+            nint previous = 0;
+            Check(HoverInputNative.HasCandidate(owner, thread, bounds, ref previous) && previous == candidate,
+                "visible IME popup marks an input session");
+            Check(NativeMethods.SetWindowPos(candidate, 0, left, top + 140, 470, 38,
+                NativeMethods.SWP_NOZORDER | NativeMethods.SWP_NOACTIVATE) &&
+                HoverInputNative.HasCandidate(owner, thread, bounds, ref previous),
+                "the same IME session stays active after its candidate list shifts and grows");
+            NativeMethods.ShowWindow(candidate, NativeMethods.SW_HIDE);
+            Check(!HoverInputNative.HasCandidate(owner, thread, bounds, ref previous) && previous == 0,
+                "selecting a candidate discards the hidden window even when its handle is cached");
+        }
+        finally
+        {
+            if (candidate != 0) DestroyWindow(candidate);
+            if (other != 0) DestroyWindow(other);
+            if (owner != 0) DestroyWindow(owner);
+            UnregisterClassW(candidateClass, module);
         }
     }
 

@@ -1,4 +1,5 @@
 ﻿using System.Collections.ObjectModel;
+using System.Runtime.InteropServices;
 using Curtain.App.Interop;
 using Curtain.Core.Geometry;
 using Curtain.Core.Protection;
@@ -15,7 +16,15 @@ internal sealed class CurtainManager : IDisposable
     private readonly DispatcherQueue _dispatcher;
     private readonly DispatcherQueueTimer _watchdog;
     private readonly DispatcherQueueTimer _hoverTimer;
+    private readonly nint _messageWindow;
     private CurtainSession? _hoverSession;
+    private readonly HoverTypingState _typingHover = new();
+    private CurtainSession? _typingSession;
+    private nint _typingFocus, _typingCandidate;
+    private long _nextCandidateSearch;
+    private HoverTypingSource? _typingSource;
+    private bool _keyboardNotificationsRequested;
+    private bool _primaryButtonDown;
     private bool _temporaryRevealSuspended;
     private bool _disposed;
     internal WindowProtectionSettings ProtectionDefaults { get; private set; } = new();
@@ -31,9 +40,10 @@ internal sealed class CurtainManager : IDisposable
     public event Action? CollectionChanged;
     internal event Action<CurtainSession, PixelPoint, nint>? ProtectionMenuRequested;
     internal event Action<CurtainSession>? ClearRegionsChanged;
-    internal CurtainManager(DispatcherQueue dispatcher)
+    internal CurtainManager(DispatcherQueue dispatcher, nint messageWindow)
     {
         _dispatcher = dispatcher;
+        _messageWindow = messageWindow;
         _watchdog = dispatcher.CreateTimer();
         _watchdog.Interval = TimeSpan.FromMilliseconds(300);
         _watchdog.IsRepeating = true;
@@ -127,7 +137,15 @@ internal sealed class CurtainManager : IDisposable
     }
     internal void RefreshHoverTimer()
     {
-        if (!_disposed && _sessions.Values.Any(session => session.HasHoverReveal))
+        bool enabled = !_disposed && _sessions.Values.Any(session => session.HasHoverReveal);
+        if (_keyboardNotificationsRequested != enabled)
+        {
+            _keyboardNotificationsRequested = enabled;
+            if (!HoverInputNative.SetKeyboardNotifications(_messageWindow, enabled))
+                CurtainDiagnostics.Write("overlay.hover-input.registration-failed", CurtainDiagnosticLevel.Warning,
+                    stage: "keyboard-activity", errorCode: Marshal.GetLastPInvokeError());
+        }
+        if (enabled)
         {
             if (!_hoverTimer.IsRunning) _hoverTimer.Start();
         }
@@ -136,6 +154,8 @@ internal sealed class CurtainManager : IDisposable
             _hoverTimer.Stop();
             _hoverSession?.SampleHoverReveal(null);
             _hoverSession = null;
+            _primaryButtonDown = false;
+            EndTypingHover();
         }
     }
 
@@ -145,18 +165,111 @@ internal sealed class CurtainManager : IDisposable
         PixelPoint? point = null;
         if (NativeMethods.GetCursorPos(out var cursor))
         {
+            point = new PixelPoint(cursor.X, cursor.Y);
+            SampleHoverClick(cursor, point.Value);
+            if (SampleTypingHover(point.Value)) return;
             nint window = NativeMethods.WindowFromPoint(cursor);
             nint root = window == 0 ? 0 : NativeMethods.GetAncestor(window, NativeMethods.GA_ROOT);
             if (root != 0)
-            {
                 hit = _sessions.Values.FirstOrDefault(session => session.HasHoverReveal && session.IsHoverRoot(root));
-                point = new PixelPoint(cursor.X, cursor.Y);
+        }
+        else EndTypingHover();
+        SetHoverSample(hit, point);
+    }
+
+    private void SampleHoverClick(NativeMethods.Point cursor, PixelPoint point)
+    {
+        bool down = (NativeMethods.GetAsyncKeyState(0x01) & 0x8000) != 0;
+        if (down && !_primaryButtonDown)
+        {
+            nint root = NativeMethods.GetAncestor(NativeMethods.WindowFromPoint(cursor), NativeMethods.GA_ROOT);
+            if (_sessions.TryGetValue(root.ToInt64(), out var session) && session.CanSampleHover)
+                session.RememberHoverClick(point);
+        }
+        _primaryButtonDown = down;
+    }
+
+    internal void OnKeyboardActivity(nint rawInput)
+    {
+        if (!_keyboardNotificationsRequested || !HoverInputNative.IsKeyboardActivity(rawInput) ||
+            !_sessions.TryGetValue(NativeMethods.GetForegroundWindow().ToInt64(), out var session) ||
+            !session.CanSampleHover || session.HoverTargetBounds is not { } bounds ||
+            !NativeMethods.GetCursorPos(out var cursor)) return;
+
+        var point = new PixelPoint(cursor.X, cursor.Y);
+        if (!ClearArea.Contains(bounds, point)) return;
+        uint thread = session.Target.Identity.ThreadId;
+        nint root = NativeMethods.GetAncestor(NativeMethods.WindowFromPoint(cursor), NativeMethods.GA_ROOT);
+        if (!session.IsHoverRoot(root) && !HoverInputNative.IsCandidateFor(root, session.Handle, thread) &&
+            !(_typingSession == session && _typingHover.IsAt(point))) return;
+        if (!HoverInputNative.TryGetFocus(session.Handle, thread, out var info)) return;
+
+        if (_typingSession != session || _typingFocus != info.Focus || !_typingHover.IsAt(point)) EndTypingHover();
+        _typingSession = session;
+        _typingFocus = info.Focus;
+        _nextCandidateSearch = 0;
+        _typingHover.NoteKeyboardInput(point, Environment.TickCount64);
+    }
+
+    private bool SampleTypingHover(PixelPoint pointer)
+    {
+        if (_typingSession is not { } session) return false;
+        if (_typingHover.IsAt(pointer) && session.CanSampleHover && session.HoverTargetBounds is { } bounds)
+        {
+            if (NativeMethods.GetForegroundWindow() != session.Handle)
+                session.RestoreHoverBlur(pointer);
+            else if (HoverInputNative.TryGetFocus(session.Handle, session.Target.Identity.ThreadId, out var info) &&
+                info.Focus == _typingFocus)
+            {
+                var caret = HoverInputNative.GetCaret(session.Handle, info);
+                if (caret is { } textPoint && !ClearArea.Contains(bounds, textPoint)) caret = null;
+                long now = Environment.TickCount64;
+                var inputAnchor = session.HoverInputAnchor;
+                bool candidateVisible = false;
+                if (caret is null && inputAnchor is null && (_typingCandidate != 0 || now >= _nextCandidateSearch))
+                {
+                    candidateVisible = HoverInputNative.HasCandidate(session.Handle, session.Target.Identity.ThreadId,
+                        bounds, ref _typingCandidate);
+                    _nextCandidateSearch = now + 40;
+                }
+                if (_typingHover.Sample(pointer, bounds, caret, inputAnchor, candidateVisible, now) is { } sample)
+                {
+                    if (_typingSource != sample.Source)
+                    {
+                        _typingSource = sample.Source;
+                        WriteHoverInput(session, sample.Source.ToString());
+                    }
+                    var anchor = session.EffectiveProtection.HoverReveal == HoverRevealMode.Pointer ? sample.Point : pointer;
+                    SetHoverSample(session, anchor, pointer);
+                    return true;
+                }
             }
         }
+        EndTypingHover();
+        return false;
+    }
+
+    private void SetHoverSample(CurtainSession? hit, PixelPoint? point, PixelPoint? pointer = null)
+    {
         if (_hoverSession != hit) _hoverSession?.SampleHoverReveal(null);
         _hoverSession = hit;
-        hit?.SampleHoverReveal(point);
+        hit?.SampleHoverReveal(point, pointer);
     }
+
+    private void EndTypingHover()
+    {
+        if (_typingSession is { } session && _typingSource.HasValue) WriteHoverInput(session, "Pointer");
+        _typingSession = null;
+        _typingSource = null;
+        _typingFocus = _typingCandidate = 0;
+        _nextCandidateSearch = 0;
+        _typingHover.Reset();
+    }
+
+    private static void WriteHoverInput(CurtainSession session, string source) =>
+        CurtainDiagnostics.Write("overlay.hover-input.changed", operationId: session.OperationId,
+            stage: session.EffectiveProtection.HoverReveal.ToString(), reasonCode: source,
+            sessionId: session.SessionId, ruleId: session.RuleId);
 
     internal void SetTemporaryRevealSuspended(bool suspended)
     {
@@ -215,6 +328,7 @@ internal sealed class CurtainManager : IDisposable
         }
         _sessions.Remove(session.Target.Identity.Handle);
         if (ReferenceEquals(_hoverSession, session)) _hoverSession = null;
+        if (_typingSession == session) EndTypingHover();
         RefreshHoverTimer();
         session.Ended -= OnEnded;
         session.Notice -= OnNotice;
@@ -252,7 +366,7 @@ internal sealed class CurtainManager : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
-        _hoverTimer.Stop(); _hoverTimer.Tick -= OnHoverTick;
+        RefreshHoverTimer(); _hoverTimer.Tick -= OnHoverTick;
         _watchdog.Stop(); _watchdog.Tick -= OnTick;
         foreach (var session in _sessions.Values.ToArray()) Remove(session, "AppShutdown", out _);
     }

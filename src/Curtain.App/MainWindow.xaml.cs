@@ -93,7 +93,8 @@ public sealed partial class MainWindow : Window
         _autoUpdateTimer.IsRepeating = false;
         _autoUpdateTimer.Tick += OnAutoUpdateTimer;
 
-        _manager = new(DispatcherQueue);
+        nint handle = WindowNative.GetWindowHandle(this);
+        _manager = new(DispatcherQueue, handle);
         _screenPrivacy = new(DispatcherQueue);
         _screenPrivacy.ResumeRequested += OnResumeScreenRequested;
         WindowList.ItemsSource = _applications;
@@ -111,7 +112,6 @@ public sealed partial class MainWindow : Window
             () => _manager.Windows.Select(item => (nint)item.Session.Target.Identity.Handle).ToArray());
         _appRuleBinder.RulesChanged += UpdateSummary;
 
-        nint handle = WindowNative.GetWindowHandle(this);
         _picker = new(_manager, DispatcherQueue);
         _picker.PreviewChanged += OnPickerPreviewChanged;
         _picker.Finished += OnPickFinished;
@@ -211,6 +211,7 @@ public sealed partial class MainWindow : Window
     {
         if (message == 0x0011) _allowClose = true; // WM_QUERYENDSESSION
         else if (message == 0x0016 && wParam == 0) _allowClose = false; // WM_ENDSESSION cancelled
+        if (message == HoverInputNative.WmInput) { _manager.OnKeyboardActivity(lParam); return; }
         if (_privacyHotkey.HandleMessage(message, wParam)) return;
         if (_hotkey.HandleMessage(message, wParam)) return;
         if (DispatchWindowShortcut(message, wParam, lParam)) return;

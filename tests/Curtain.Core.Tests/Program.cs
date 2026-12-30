@@ -395,6 +395,40 @@ Check(!hover.Update(cursor, false) && hover.Update(cursor, true),
 hover.Reset(cursor);
 Check(!hover.Update(cursor, true) && hover.Update(new PixelPoint(81, 40), true),
     "closing covers the stationary pointer and a movement inside can reveal immediately");
+var typing = new HoverTypingState();
+var editorBounds = new PixelRect(-600, 100, 100, 650);
+var editingPointer = new PixelPoint(-380, 484);
+var insertionPoint = new PixelPoint(-355, 486);
+var clickedInput = new PixelPoint(-162, 530);
+typing.NoteKeyboardInput(editingPointer, 100);
+Check(typing.Sample(editingPointer, editorBounds, insertionPoint, clickedInput, false, 100) ==
+    (insertionPoint, HoverTypingSource.Caret), "typing follows a native caret immediately");
+typing.Reset();
+typing.NoteKeyboardInput(editingPointer, 200);
+Check(typing.Sample(editingPointer, editorBounds, null, clickedInput, true, 200) ==
+    (clickedInput, HoverTypingSource.InputAnchor), "a custom-drawn caret uses the last clicked input position instead of the IME window");
+typing.NoteKeyboardInput(editingPointer, 310);
+Check(typing.Sample(editingPointer, editorBounds, null, clickedInput, false, 330) ==
+    (clickedInput, HoverTypingSource.InputAnchor), "committing a candidate keeps the actual input anchor");
+var wrapped = new PixelPoint(-532, 522);
+Check(typing.Sample(editingPointer, editorBounds, wrapped, clickedInput, false, 450) ==
+    (wrapped, HoverTypingSource.Caret), "a new caret line can replace the previous IME anchor");
+Check(typing.Sample(new PixelPoint(-379, 484), editorBounds, wrapped, clickedInput, true, 460) is null,
+    "moving the mouse hands back control even while the caret and IME remain active");
+Check(typing.Sample(editingPointer, editorBounds, null, clickedInput, false, 3000) ==
+    (wrapped, HoverTypingSource.Held), "pausing to read keeps the last confirmed text position");
+Check(typing.Sample(editingPointer, new(0, 0, 100, 100), wrapped, clickedInput, true, 460) is null,
+    "a pointer outside the protected window cannot retain the typing reveal");
+typing.Reset();
+Check(typing.Sample(editingPointer, editorBounds, wrapped, clickedInput, true, 460) is null,
+    "a focus or protection reset discards the previous typing position");
+typing.NoteKeyboardInput(editingPointer, 100);
+Check(typing.Sample(editingPointer, editorBounds, null, null, false, 2000) is null,
+    "keyboard activity without any editable position does not pin the reveal indefinitely");
+Check(typing.Sample(editingPointer, editorBounds, null, null, true, 2100) ==
+    (editingPointer, HoverTypingSource.Held) &&
+    typing.Sample(editingPointer, editorBounds, null, null, false, 4000) ==
+    (editingPointer, HoverTypingSource.Held), "an IME transition can hold an existing reveal without choosing its position");
 var chatFrame = new PixelRect(1981, 397, 2896, 1057);
 var emojiPanel = new PixelRect(2087, 514, 2601, 1028);
 Check(EmojiPanelRule.IdentifyTarget("Weixin", "Qt51514QWindowIcon") == EmojiPanelKind.WeChat &&

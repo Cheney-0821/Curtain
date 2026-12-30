@@ -57,7 +57,7 @@ internal sealed partial class CurtainSession : IDisposable
     internal WindowClearLayout CaptureClearLayout(bool requiresConfirmation) =>
         new(Target.Identity.ClassName, RegionSlot, _curtain?.CaptureClearRegions() ?? [], requiresConfirmation);
 
-    private nint Handle => (nint)Target.Identity.Handle;
+    internal nint Handle => (nint)Target.Identity.Handle;
     public ProtectedTarget Target { get; }
     public ProtectedWindowItem Item { get; }
     public bool IsDestroyed => _disposed || _hooks?.IsDestroyed == true;

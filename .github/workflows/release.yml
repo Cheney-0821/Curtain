@@ -1,6 +1,7 @@
 name: Publish Windows release
 
 on:
+  workflow_dispatch:
   push:
     tags: ['v*']
 
@@ -10,7 +11,36 @@ permissions:
   contents: write
 
 jobs:
+  check-storage:
+    if: github.event_name == 'workflow_dispatch'
+    permissions: {}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Verify release storage access
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+        run: |
+          set -euo pipefail
+          r2() {
+            aws --endpoint-url "https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com" s3api "$@" --bucket curtain-releases
+          }
+          r2 get-object --key beta/releases.win.json feed.json >/dev/null
+          jq -e '.Assets | length > 0' feed.json
+          key="checks/$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          echo "$GITHUB_RUN_ID" > probe
+          etag=$(r2 put-object --key "$key" --body probe --if-none-match '*' --query ETag --output text)
+          trap 'r2 delete-object --key "$key"' EXIT
+          r2 put-object --key "$key" --body probe --if-match "$etag" >/dev/null
+          r2 get-object --key "$key" result >/dev/null
+          cmp probe result
+
   publish:
+    if: github.event_name == 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:

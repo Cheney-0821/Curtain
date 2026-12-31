@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 
 
 def sha256(path):
@@ -84,7 +84,9 @@ def publish(tag, directory, version, installer, digest, notes):
         command("gh", "release", "edit", tag, "--draft=false", "--latest")
     storage("put-object", key, "--body", index, "--content-type", "application/json",
             "--cache-control", "no-cache", "--if-match", etag)
-    with urlopen(f"https://curtain-updates.cheneylab.cn/beta/{key}?v={version}", timeout=30) as response:
+    request = Request(f"https://curtain-updates.cheneylab.cn/beta/{key}?v={version}",
+                      headers={"User-Agent": f"Curtain-Release/{version}"})
+    with urlopen(request, timeout=30) as response:
         if json.load(response) != feed:
             raise ValueError("Public update feed mismatch")
 

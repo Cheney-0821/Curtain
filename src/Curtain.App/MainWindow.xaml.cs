@@ -107,7 +107,7 @@ public sealed partial class MainWindow : Window
             DispatcherQueue,
             new ProtectedAppRuleStore(CurtainDiagnostics.DataDirectory),
             (hwnd, rule, operationId) =>
-                _manager.Attach(hwnd, initiallyClosed: false, operationId: operationId, rule: rule,
+                _manager.Attach(hwnd, initiallyClosed: _settings.ShouldProtectOnLaunch(rule), operationId: operationId, rule: rule,
                     regionSlot: GetRegionSlot(hwnd, rule)),
             () => _manager.Windows.Select(item => (nint)item.Session.Target.Identity.Handle).ToArray());
         _appRuleBinder.RulesChanged += UpdateSummary;
@@ -231,10 +231,9 @@ public sealed partial class MainWindow : Window
         }
         width = Math.Min(width, workArea.Width);
         height = Math.Min(height, workArea.Height);
-        var position = AppWindow.Position;
         AppWindow.MoveAndResize(new global::Windows.Graphics.RectInt32(
-            Math.Clamp(position.X, workArea.Left, workArea.Right - width),
-            Math.Clamp(position.Y, workArea.Top, workArea.Bottom - height), width, height));
+            workArea.Left + (workArea.Width - width) / 2,
+            workArea.Top + (workArea.Height - height) / 2, width, height));
     }
 
     private void OnAfterWindowMessage(uint message, nint wParam, nint lParam)
@@ -314,10 +313,13 @@ public sealed partial class MainWindow : Window
         Localized.SetAutomationName(LanguageCombo, "LanguageHeader");
         SetComboItemContent(LanguageCombo, "LanguageSystem", "LanguageEnglish", "LanguageChinese");
         Localized.SetText(AutoProtectionTitleText, "AutoProtectionTitle");
+        Localized.SetText(LaunchProtectionTitle, "ProtectOnLaunch");
+        Localized.SetText(LaunchProtectionHint, "GlobalProtectOnLaunchHint");
+        Localized.SetAutomationName(LaunchProtectionSwitch, "ProtectOnLaunch");
         Localized.SetAutomationName(IdleProtectSwitch, "EnableIdleProtection");
         Localized.SetText(IdleMinutesLabelText, "IdleDurationHeader");
         Localized.SetAutomationName(IdleMinutesCombo, "IdleDurationHeader");
-        SetComboItemContent(IdleMinutesCombo, "IdleMinute1", "IdleMinute3", "IdleMinute5", "IdleMinute10");
+        SetComboItemContent(IdleMinutesCombo, "IdleSecond10", "IdleSecond30", "IdleMinute1", "IdleMinute2", "IdleMinute3", "IdleMinute5", "IdleMinute10");
         Localized.SetText(AutoProtectionScopeLabelText, "AutoProtectionScopeLabel");
         Localized.SetAutomationName(IdleScopeCombo, "AutoProtectionScopeLabel");
         Localized.SetText(PrivacyHotkeyLabelText, "PrivacyHotkeyHeader");
@@ -343,7 +345,7 @@ public sealed partial class MainWindow : Window
     private void RefreshLocalizedOptionControls()
     {
         SetComboItemContent(LanguageCombo, "LanguageSystem", "LanguageEnglish", "LanguageChinese");
-        SetComboItemContent(IdleMinutesCombo, "IdleMinute1", "IdleMinute3", "IdleMinute5", "IdleMinute10");
+        SetComboItemContent(IdleMinutesCombo, "IdleSecond10", "IdleSecond30", "IdleMinute1", "IdleMinute2", "IdleMinute3", "IdleMinute5", "IdleMinute10");
 
         string on = LocalizationService.Get("ToggleOn");
         string off = LocalizationService.Get("ToggleOff");
@@ -351,6 +353,8 @@ public sealed partial class MainWindow : Window
         StartupSwitch.OffContent = off;
         IdleProtectSwitch.OnContent = on;
         IdleProtectSwitch.OffContent = off;
+        LaunchProtectionSwitch.OnContent = on;
+        LaunchProtectionSwitch.OffContent = off;
 
         bool wasLoading = _loadingSettings;
         _loadingSettings = true;
@@ -752,27 +756,44 @@ public sealed partial class MainWindow : Window
         finally { _manager.SetTemporaryRevealSuspended(_screenPrivacy.IsActive); }
     }
 
+    private void OnLaunchProtectionToggled(object sender, RoutedEventArgs e)
+    {
+        if (_loadingSettings || LaunchProtectionSwitch.IsOn == _settings.ProtectOnLaunch) return;
+        var previous = _settings;
+        _settings = previous with { ProtectOnLaunch = LaunchProtectionSwitch.IsOn };
+        string operationId = CurtainDiagnostics.NewOperationId();
+        if (!SaveSettings(operationId))
+        {
+            _settings = previous;
+            LaunchProtectionSwitch.IsOn = previous.ProtectOnLaunch;
+            return;
+        }
+        CurtainDiagnostics.Write("settings.preference.changed", operationId: operationId,
+            stage: "ProtectOnLaunch", reasonCode: _settings.ProtectOnLaunch ? "Enabled" : "Disabled");
+    }
+
     private void OnAutoProtectionChanged(object sender, RoutedEventArgs e) => SaveAutoProtectionFromControls();
     private void OnAutoProtectionScopeChanged(object sender, SelectionChangedEventArgs e) => SaveAutoProtectionFromControls();
     private void SaveAutoProtectionFromControls()
     {
         if (_loadingSettings || IdleMinutesCombo.SelectedValue is null ||
             IdleScopeCombo.SelectedItem is not ComboBoxItem { Tag: ScreenTargetOption option }) return;
-        int minutes = int.TryParse(IdleMinutesCombo.SelectedValue.ToString(), out var value) ? value : 3;
-        var auto = new AutoProtectionSettings(IdleProtectSwitch.IsOn, minutes,
+        if (!int.TryParse(IdleMinutesCombo.SelectedValue.ToString(), out int seconds)) return;
+        var auto = new AutoProtectionSettings(IdleProtectSwitch.IsOn, seconds / 60d,
             option.Target is null ? AutoProtectionScope.AddedWindows : AutoProtectionScope.AllDisplays,
             option.Target);
         var old = _settings;
         _settings = _settings with { AutoProtection = auto };
         string operationId = CurtainDiagnostics.NewOperationId();
         if (!SaveSettings(operationId)) { _settings = old; ApplyAutoProtectionControls(); return; }
+        LegacyThreeMinutes.Visibility = seconds == 180 ? Visibility.Visible : Visibility.Collapsed;
         if (old.AutoProtection.Enabled != auto.Enabled)
             CurtainDiagnostics.Write("settings.preference.changed", operationId: operationId,
                 stage: "AutoProtection.Enabled", reasonCode: auto.Enabled ? "Enabled" : "Disabled");
         if (old.AutoProtection.IdleMinutes != auto.IdleMinutes)
             CurtainDiagnostics.Write("settings.preference.changed", operationId: operationId,
                 stage: "AutoProtection.IdleMinutes", reasonCode: "Updated",
-                metricName: "IdleMinutes", metricValue: auto.IdleMinutes);
+                metricName: "IdleThresholdSeconds", metricValue: seconds);
         if (old.AutoProtection.Scope != auto.Scope)
             CurtainDiagnostics.Write("settings.preference.changed", operationId: operationId,
                 stage: "AutoProtection.Scope", reasonCode: auto.Scope.ToString());
@@ -788,8 +809,9 @@ public sealed partial class MainWindow : Window
         bool wasLoading = _loadingSettings;
         _loadingSettings = true;
         IdleProtectSwitch.IsOn = _settings.AutoProtection.Enabled;
+        LegacyThreeMinutes.Visibility = _settings.AutoProtection.IdleMinutes == 3 ? Visibility.Visible : Visibility.Collapsed;
         IdleMinutesCombo.SelectedItem = IdleMinutesCombo.Items.OfType<ComboBoxItem>().FirstOrDefault(i =>
-            int.TryParse(i.Tag?.ToString(), out int v) && v == _settings.AutoProtection.IdleMinutes);
+            int.TryParse(i.Tag?.ToString(), out int v) && v == _settings.AutoProtection.IdleMinutes * 60);
         UpdateLocalizedScopeItems();
         _loadingSettings = wasLoading;
         UpdateAutoProtectionEnabledControls();
@@ -856,7 +878,14 @@ public sealed partial class MainWindow : Window
     {
         string operationId = CurtainDiagnostics.NewOperationId();
         var sessions = app.Members.Select(member => member.Session).Where(session => !session.IsDestroyed).ToArray();
-        if (sessions.Length == 0) return;
+        if (sessions.Length == 0)
+        {
+            if (app.RuleId is not { } ruleId ||
+                _appRuleBinder?.UpdateRule(ruleId, rule => rule with { CustomProtection = value }) != true)
+                OnNotice("SettingsSaveFailed");
+            UpdateSummary();
+            return;
+        }
         foreach (var session in sessions)
             session.ConfigureWindowProtection(value, operationId);
         _manager.RefreshHoverTimer();
@@ -868,24 +897,24 @@ public sealed partial class MainWindow : Window
     {
         if (_disposed || _picker.IsActive || _editingHotkey || _applicationSettingsDialog is not null ||
             sender is not Button { Tag: ProtectedApplicationItem app } || !app.CanCustomize) return;
-        while (await ShowApplicationSettingsAsync(app) is { } shortcutTarget)
+        while (await ShowApplicationSettingsAsync(app) is { } editShortcut)
         {
-            await EditWindowShortcutAsync(app, shortcutTarget);
+            await editShortcut();
             if (_disposed || _picker.IsActive || !_applications.Contains(app) || !app.CanCustomize) break;
         }
     }
 
-    private async Task<CurtainSession?> ShowApplicationSettingsAsync(ProtectedApplicationItem app)
+    private async Task<Func<Task>?> ShowApplicationSettingsAsync(ProtectedApplicationItem app)
     {
         if (_disposed || _applicationSettingsDialog is not null) return null;
-        var settings = new StackPanel { Spacing = 4 };
+        var settings = new StackPanel { Spacing = 4, Margin = new Thickness(0, 0, 16, 0) };
         var rootSize = Content.XamlRoot.Size;
         var scroll = new ScrollViewer
         {
             Width = Math.Clamp(rootSize.Width - 112, 320, 540),
-            MaxHeight = Math.Clamp(rootSize.Height - 180, 140, 508),
+            MaxHeight = Math.Clamp(rootSize.Height - 228, 140, 424),
             HorizontalScrollMode = ScrollMode.Disabled,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Hidden,
             Content = settings
         };
         var dialog = new ContentDialog
@@ -897,13 +926,25 @@ public sealed partial class MainWindow : Window
             CloseButtonText = LocalizationService.Get("WorkingDone")
         };
         dialog.Resources["ContentDialogMaxWidth"] = 600d;
+        dialog.Resources["ContentDialogPadding"] = new Thickness(20, 12, 20, 12);
+        var hideScrollBar = DispatcherQueue.CreateTimer();
+        hideScrollBar.IsRepeating = false;
+        hideScrollBar.Interval = TimeSpan.FromSeconds(1);
+        hideScrollBar.Tick += (_, _) => scroll.VerticalScrollBarVisibility = ScrollBarVisibility.Hidden;
+        scroll.ViewChanged += (_, _) =>
+        {
+            scroll.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+            hideScrollBar.Start();
+        };
         void AddCard(CommunityToolkit.WinUI.Controls.SettingsCard card)
         {
+            card.MinHeight = 52;
+            card.Padding = new Thickness(12, 6, 12, 6);
             card.Resources["SettingsCardWrapThreshold"] = 0d;
             card.Resources["SettingsCardWrapNoIconThreshold"] = 0d;
             settings.Children.Add(card);
         }
-        CurtainSession? shortcutTarget = null;
+        Func<Task>? editShortcut = null;
         CurtainSession? drawTarget = null;
         var follow = new CheckBox { MinWidth = 0, HorizontalAlignment = HorizontalAlignment.Right };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(follow, LocalizationService.Get("FollowGlobalProtection"));
@@ -916,9 +957,15 @@ public sealed partial class MainWindow : Window
         var editor = new WindowProtectionControl(app.ProtectionOptions);
         var editorCards = editor.TakeSettingsCards();
         var emojiCard = CreateEmojiPanelCard(app, out var refreshEmojiCard);
-        var shortcutCard = CreateWindowShortcutCard(app, session =>
+        var protectOnLaunch = new ToggleSwitch
         {
-            shortcutTarget = session;
+            MinWidth = 0, OnContent = LocalizationService.Get("ToggleOn"),
+            OffContent = LocalizationService.Get("ToggleOff")
+        };
+        Localized.SetAutomationName(protectOnLaunch, "ProtectOnLaunch");
+        var shortcutCard = CreateWindowShortcutCard(app, edit =>
+        {
+            editShortcut = edit;
             dialog.Hide();
         }, out var refreshShortcutCard);
         bool applying = false;
@@ -931,9 +978,11 @@ public sealed partial class MainWindow : Window
                 bool usesGlobal = app.UsesGlobal;
                 follow.IsChecked = usesGlobal;
                 editor.SetSettings(app.ProtectionOptions);
-                follow.IsEnabled = app.HasWindows;
-                editor.SetEditable(app.HasWindows && !usesGlobal);
+                follow.IsEnabled = app.CanCustomize;
+                editor.SetEditable(app.CanCustomize && !usesGlobal);
                 refreshEmojiCard();
+                protectOnLaunch.IsEnabled = app.Rule is not null && !_settings.ProtectOnLaunch;
+                protectOnLaunch.IsOn = app.Rule is { } rule && _settings.ShouldProtectOnLaunch(rule);
                 refreshShortcutCard();
             }
             finally { applying = false; }
@@ -972,6 +1021,27 @@ public sealed partial class MainWindow : Window
             dialog.Hide();
         }));
         AddCard(emojiCard);
+        protectOnLaunch.Toggled += (_, _) =>
+        {
+            if (applying || _settings.ProtectOnLaunch || app.RuleId is not { } ruleId) return;
+            bool enabled = protectOnLaunch.IsOn;
+            if (_appRuleBinder?.UpdateRule(ruleId, rule => rule with { ProtectOnLaunch = enabled }) != true)
+            {
+                Refresh();
+                OnNotice("SettingsSaveFailed");
+                return;
+            }
+            CurtainDiagnostics.Write("settings.preference.changed", stage: "Application.ProtectOnLaunch",
+                reasonCode: enabled ? "Enabled" : "Disabled", ruleId: ruleId.ToString("N"));
+            UpdateSummary();
+        };
+        AddCard(new CommunityToolkit.WinUI.Controls.SettingsCard
+        {
+            Header = LocalizationService.Get("ProtectOnLaunch"),
+            Description = LocalizationService.Get(_settings.ProtectOnLaunch ? "GlobalLaunchProtectionActive" : "ProtectOnLaunchHint"),
+            HeaderIcon = new FontIcon { Glyph = "\uE7E8", FontSize = 20 },
+            Content = protectOnLaunch
+        });
         AddCard(shortcutCard);
         dialog.Opened += (_, _) => CurtainDiagnostics.Write("ui.application-settings.opened",
             stage: "application-settings", ruleId: app.RuleId?.ToString("N"));
@@ -983,12 +1053,13 @@ public sealed partial class MainWindow : Window
         }
         finally
         {
+            hideScrollBar.Stop();
             app.PropertyChanged -= changed;
             _applicationSettingsDialog = null;
         }
         if (_disposed || !_applications.Contains(app)) return null;
         if (drawTarget is { IsDestroyed: false }) StartRegionEditor(drawTarget);
-        return shortcutTarget;
+        return editShortcut;
     }
 
     private CommunityToolkit.WinUI.Controls.SettingsCard CreateEmojiPanelCard(ProtectedApplicationItem app,
@@ -1013,7 +1084,9 @@ public sealed partial class MainWindow : Window
             {
                 var rule = app.Rule;
                 bool supported = app.Members.Any(item => item.Session.EmojiPanelProfile != EmojiPanelKind.None);
-                card.Visibility = supported || (!app.HasWindows && rule?.KeepEmojiPanelClear is not null)
+                card.Visibility = supported || (!app.HasWindows && rule is not null &&
+                    (rule.KeepEmojiPanelClear is not null ||
+                     EmojiPanelRule.SupportsProcess(System.IO.Path.GetFileNameWithoutExtension(rule.Identity.ExecutablePath))))
                     ? Visibility.Visible : Visibility.Collapsed;
                 toggle.IsEnabled = rule is not null;
                 toggle.IsOn = rule?.KeepEmojiPanelClear == true;
@@ -1224,6 +1297,7 @@ public sealed partial class MainWindow : Window
     private void ApplySettingsToControls()
     {
         StartupSwitch.IsOn = _settings.StartWithWindows;
+        LaunchProtectionSwitch.IsOn = _settings.ProtectOnLaunch;
         AutoUpdateCheck.IsChecked = _settings.AutoDownloadUpdates;
         ApplyAutoProtectionControls();
         RefreshHotkeyKeycaps();

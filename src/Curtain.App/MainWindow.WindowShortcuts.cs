@@ -25,18 +25,33 @@ public sealed partial class MainWindow
         session.RememberedRuleId is { } ruleId && session.RegionSlot >= 0
             ? WindowShortcutSlot.From(ruleId, session.Target.Identity.ClassName, session.RegionSlot) : null;
 
-    private bool WindowShortcutInUse(GlobalHotkeySettings keys, WindowShortcutSlot? except = null) =>
-        (_appRuleBinder?.Rules ?? []).Any(rule => (rule.WindowShortcuts ?? []).Any(shortcut =>
-            WindowShortcutSlot.From(rule.RuleId, shortcut.WindowClass, shortcut.Slot) != except &&
-            CurtainUserSettingsStore.IsSameShortcut(keys, shortcut.Keys)));
+    private bool WindowShortcutInUse(GlobalHotkeySettings keys, WindowShortcutSlot? except = null)
+    {
+        foreach (var rule in _appRuleBinder?.Rules ?? [])
+        {
+            foreach (var shortcut in rule.WindowShortcuts ?? [])
+            {
+                if (!CurtainUserSettingsStore.IsSameShortcut(keys, shortcut.Keys)) continue;
+                if (except is not { } target || rule.RuleId != target.RuleId) return true;
+                if (shortcut.Matches(target.WindowClass, target.Slot)) continue;
+                // Explicit reassignment can reclaim a closed window's shortcut within the same app.
+                if (WindowsOfType(rule.RuleId, shortcut.WindowClass).Any(s => s.RegionSlot == shortcut.Slot))
+                    return true;
+            }
+        }
+        return false;
+    }
 
     private void RefreshWindowShortcuts(IEnumerable<ProtectedAppRule> rules)
     {
         var saved = rules.Where(rule => rule.Enabled).SelectMany(rule => (rule.WindowShortcuts ?? [])
             .Select(shortcut => (Slot: WindowShortcutSlot.From(rule.RuleId, shortcut.WindowClass, shortcut.Slot), Shortcut: shortcut)))
             .ToDictionary(entry => entry.Slot, entry => entry.Shortcut);
-        foreach (var slot in _windowShortcutTargets.Keys.Where(slot => !saved.ContainsKey(slot)).ToArray())
-            _windowShortcutTargets.Remove(slot);
+        var liveSessions = _manager.Windows.Where(item => !item.Session.IsDestroyed)
+            .Select(item => item.Session.SessionId).ToHashSet();
+        foreach (var (slot, target) in _windowShortcutTargets.ToArray())
+            if (!saved.ContainsKey(slot) || !liveSessions.Contains(target.SessionId))
+                _windowShortcutTargets.Remove(slot);
 
         var desired = new Dictionary<CurtainSession, (WindowShortcutSlot Slot, WindowProtectionShortcut Shortcut)>();
         foreach (var item in _manager.Windows)
@@ -126,7 +141,7 @@ public sealed partial class MainWindow
         _windowShortcutTargets.Clear();
     }
 
-    private SettingsCard CreateWindowShortcutCard(ProtectedApplicationItem app, Action<CurtainSession> select, out Action refresh)
+    private SettingsCard CreateWindowShortcutCard(ProtectedApplicationItem app, Action<Func<Task>> select, out Action refresh)
     {
         var button = new Button();
         var header = new TextBlock();
@@ -140,19 +155,57 @@ public sealed partial class MainWindow
         refresh = () =>
         {
             var session = app.Members.Length == 1 ? app.Members[0].Session : null;
-            var shortcut = session is null ? null : FindWindowShortcut(app.Rule, session);
+            var shortcut = session is null ? SavedShortcut(app) : FindWindowShortcut(app.Rule, session);
             bool active = session is not null && _windowShortcuts.TryGetValue(session, out var entry) &&
                 entry.Registration.IsRegistered;
-            Localized.SetText(description, shortcut is not null && !active
+            Localized.SetText(description, session is not null && shortcut is not null && !active
                 ? "WindowProtectionHotkeyConfirm" : "WindowProtectionHotkeyHint");
             if (shortcut is not null) button.Content = CreateKeycaps(shortcut.Keys);
             else Localized.SetContent(button, app.Members.Length > 1 ? "WindowProtectionHotkeyChoose" : "WindowProtectionHotkeyEdit");
             Localized.SetAutomationName(button, app.Members.Length > 1 ? "WindowProtectionHotkeyChoose" : "WindowProtectionHotkeyEdit");
-            button.IsEnabled = app.Members.Any(item => GetWindowShortcutSlot(item.Session).HasValue && !item.Session.IsDestroyed);
+            button.IsEnabled = shortcut is not null && !app.HasWindows ||
+                app.Members.Any(item => GetWindowShortcutSlot(item.Session).HasValue && !item.Session.IsDestroyed);
         };
-        button.Click += (_, _) => SelectApplicationWindow(button, app, select);
+        button.Click += (_, _) =>
+        {
+            if (SavedShortcut(app) is { } saved)
+                select(() => EditSavedShortcutAsync(app, saved));
+            else if (app.HasWindows)
+                SelectApplicationWindow(button, app, session => select(() => EditWindowShortcutAsync(app, session)));
+        };
         return card;
     }
+
+    private static WindowProtectionShortcut? SavedShortcut(ProtectedApplicationItem app) =>
+        !app.HasWindows && app.Rule?.WindowShortcuts is [var saved] ? saved : null;
+
+    private Task EditSavedShortcutAsync(ProtectedApplicationItem app, WindowProtectionShortcut saved)
+    {
+        if (app.RuleId is not { } ruleId) return Task.CompletedTask;
+        var slot = WindowShortcutSlot.From(ruleId, saved.WindowClass, saved.Slot);
+        return CaptureProtectionShortcutAsync(LocalizationService.Get("WindowProtectionHotkeyPrompt", app.Title),
+            saved.Keys, null, proposed =>
+            {
+                if (_appRuleBinder is null || SavedShortcut(app) != saved)
+                    return LocalizationService.Get("WindowProtectionHotkeyUnavailable");
+                if (proposed == saved.Keys) return null;
+                if (proposed is not null && ConflictsWithShortcut(proposed, slot))
+                    return LocalizationService.Get("WindowProtectionHotkeyDuplicate");
+
+                using var probe = new GlobalHotkey(WindowNative.GetWindowHandle(this), 0x4354);
+                if (proposed is not null && !probe.Apply(proposed))
+                    return LocalizationService.Get("HotkeyRegistrationFailed", DescribeHotkey(proposed), probe.LastError);
+                if (!_appRuleBinder.UpdateRule(ruleId, rule => rule with
+                    { WindowShortcuts = proposed is null ? [] : [saved with { Keys = proposed }] }))
+                    return LocalizationService.Get("SettingsSaveFailed");
+                UpdateSummary();
+                return null;
+            });
+    }
+
+    private bool ConflictsWithShortcut(GlobalHotkeySettings proposed, WindowShortcutSlot slot) =>
+        CurtainUserSettingsStore.IsSameShortcut(proposed, _settings.Hotkey) ||
+        CurtainUserSettingsStore.IsSameShortcut(proposed, _settings.PrivacyHotkey) || WindowShortcutInUse(proposed, slot);
 
     private static WindowProtectionShortcut? FindWindowShortcut(ProtectedAppRule? rule, CurtainSession session) =>
         rule?.WindowShortcuts?.FirstOrDefault(shortcut => shortcut.Matches(session.Target.Identity.ClassName, session.RegionSlot));
@@ -176,8 +229,7 @@ public sealed partial class MainWindow
             WriteWindowShortcutDiagnostic(session, "save", "Unavailable");
             return LocalizationService.Get("WindowProtectionHotkeyUnavailable");
         }
-        if (proposed is not null && (CurtainUserSettingsStore.IsSameShortcut(proposed, _settings.Hotkey) ||
-                CurtainUserSettingsStore.IsSameShortcut(proposed, _settings.PrivacyHotkey) || WindowShortcutInUse(proposed, slot)))
+        if (proposed is not null && ConflictsWithShortcut(proposed, slot))
         {
             WriteWindowShortcutDiagnostic(session, "save", "Duplicate");
             return LocalizationService.Get("WindowProtectionHotkeyDuplicate");
@@ -191,7 +243,8 @@ public sealed partial class MainWindow
             binder.UpdateRule(slot.RuleId, rule =>
             {
                 var shortcuts = (rule.WindowShortcuts ?? []).Where(shortcut =>
-                    !shortcut.Matches(windowClass, slot.Slot)).ToList();
+                    !shortcut.Matches(windowClass, slot.Slot) &&
+                    (proposed is null || !CurtainUserSettingsStore.IsSameShortcut(proposed, shortcut.Keys))).ToList();
                 if (proposed is not null)
                     shortcuts.Add(new(windowClass, slot.Slot, proposed, ambiguous ||
                         FindWindowShortcut(rule, session)?.RequiresConfirmation == true));

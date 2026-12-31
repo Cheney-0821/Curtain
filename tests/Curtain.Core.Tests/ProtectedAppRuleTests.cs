@@ -67,7 +67,7 @@ internal static class ProtectedAppRuleTests
                 "existing application rules do not opt into an emoji exception or shortcut");
             store.Upsert(saved with
             {
-                KeepEmojiPanelClear = true, WindowShortcuts =
+                ProtectOnLaunch = true, KeepEmojiPanelClear = true, WindowShortcuts =
                     [shortcut, shortcut with { WindowClass = "examplewindow" }, shortcut with { Slot = 39 }]
             });
 
@@ -78,9 +78,17 @@ internal static class ProtectedAppRuleTests
             Check(refreshed.KeepEmojiPanelClear == true && refreshed.WindowShortcuts?.Single() == shortcut &&
                 shortcut.Matches("EXAMPLEWINDOW", 0) && !shortcut.Matches("ExampleWindow", 1),
                 "remembering a window preserves the emoji preference and its one valid shortcut assignment");
-            store.Upsert(refreshed with { KeepEmojiPanelClear = false, WindowShortcuts = [] });
+            Check(reloaded.Rules[0].ProtectOnLaunch is null && refreshed.ProtectOnLaunch == true,
+                "launch protection is opt-in and survives remembering the app again");
+            var defaults = new CurtainUserSettings();
+            var allApps = defaults with { ProtectOnLaunch = true };
+            Check(!defaults.ShouldProtectOnLaunch(saved) && defaults.ShouldProtectOnLaunch(refreshed) &&
+                allApps.ShouldProtectOnLaunch(saved with { ProtectOnLaunch = false }) &&
+                !allApps.ShouldProtectOnLaunch(refreshed with { Enabled = false }),
+                "global launch protection covers enabled rules without replacing app preferences");
+            store.Upsert(refreshed with { ProtectOnLaunch = false, KeepEmojiPanelClear = false, WindowShortcuts = [] });
             var cleared = new ProtectedAppRuleStore(root).Load().Rules.Single();
-            Check(cleared.KeepEmojiPanelClear == false && cleared.WindowShortcuts is { Count: 0 },
+            Check(cleared.ProtectOnLaunch == false && cleared.KeepEmojiPanelClear == false && cleared.WindowShortcuts is { Count: 0 },
                 "explicit clearing survives a rule reload");
 
             string primary = Path.Combine(root, "protected-apps.json");

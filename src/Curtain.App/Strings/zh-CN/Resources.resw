@@ -112,7 +112,7 @@
     <value>简体中文</value>
   </data>
   <data name="AutoProtectionTitle" xml:space="preserve">
-    <value>自动保护</value>
+    <value>闲时自动保护</value>
   </data>
   <data name="AutoProtectionDescription" xml:space="preserve">
     <value>离开电脑一段时间后，自动保护隐私内容。</value>
@@ -123,6 +123,9 @@
   <data name="IdleDurationHeader" xml:space="preserve">
     <value>无操作时长</value>
   </data>
+  <data name="IdleSecond10" xml:space="preserve"><value>10 秒</value></data>
+  <data name="IdleSecond30" xml:space="preserve"><value>30 秒</value></data>
+  <data name="IdleMinute2" xml:space="preserve"><value>2 分钟</value></data>
   <data name="IdleMinute1" xml:space="preserve">
     <value>1 分钟</value>
   </data>
@@ -547,4 +550,8 @@
   <data name="WindowProtectionHotkeyDuplicate" xml:space="preserve"><value>Curtain 已使用这组快捷键，请选择其他按键。</value></data>
   <data name="WindowProtectionHotkeyUnavailable" xml:space="preserve"><value>当前无法为此窗口设置快捷键。</value></data>
   <data name="CustomizeApplication" xml:space="preserve"><value>自定义</value></data>
+  <data name="ProtectOnLaunch" xml:space="preserve"><value>启动时自动保护</value></data>
+  <data name="ProtectOnLaunchHint" xml:space="preserve"><value>Curtain 启动或此应用打开新窗口时，自动遮挡窗口。</value></data>
+  <data name="GlobalProtectOnLaunchHint" xml:space="preserve"><value>Curtain 或已添加的应用启动时，自动保护对应窗口。</value></data>
+  <data name="GlobalLaunchProtectionActive" xml:space="preserve"><value>已在默认窗口保护中为所有应用开启。</value></data>
 </root>

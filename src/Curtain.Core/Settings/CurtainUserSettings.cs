@@ -59,13 +59,16 @@ public static class AppLanguage
     };
 }
 
-public sealed record AutoProtectionSettings(bool Enabled = false, int IdleMinutes = 3,
+public sealed record AutoProtectionSettings(bool Enabled = false, double IdleMinutes = 2,
     AutoProtectionScope Scope = AutoProtectionScope.AddedWindows, ScreenProtectionTarget? DisplayTarget = null);
 
 public sealed record CurtainUserSettings
 {
     public int SchemaVersion { get; init; } = 1;
     public bool StartWithWindows { get; init; }
+    public bool ProtectOnLaunch { get; init; }
+    public bool ShouldProtectOnLaunch(ProtectedAppRule rule) =>
+        rule.Enabled && (ProtectOnLaunch || rule.ProtectOnLaunch == true);
     public bool DiagnosticsEnabled { get; init; } = true;
     public bool IncludeRawEtw { get; init; } = true;
     // Missing from old settings.json => stays true via the property initializer.
@@ -179,7 +182,7 @@ public sealed class CurtainUserSettingsStore
         settings.PrivacyHotkey is not null && IsValidHotkey(settings.PrivacyHotkey) &&
         !IsSameShortcut(settings.Hotkey, settings.PrivacyHotkey) &&
         settings.AutoProtection is { } auto &&
-        auto.IdleMinutes is 1 or 3 or 5 or 10 &&
+        auto.IdleMinutes is (1d / 6) or 0.5 or 1 or 2 or 3 or 5 or 10 &&
         Enum.IsDefined(auto.Scope);
 
     private static CurtainUserSettings NormalizeNewSettings(CurtainUserSettings settings) => settings with

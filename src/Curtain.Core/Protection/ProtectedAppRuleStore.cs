@@ -125,6 +125,7 @@ public sealed class ProtectedAppRuleStore
                     RuleId = previous.RuleId,
                     ClearLayouts = normalized.ClearLayouts ?? previous.ClearLayouts,
                     KeepEmojiPanelClear = normalized.KeepEmojiPanelClear ?? previous.KeepEmojiPanelClear,
+                    ProtectOnLaunch = normalized.ProtectOnLaunch ?? previous.ProtectOnLaunch,
                     WindowShortcuts = normalized.WindowShortcuts ?? previous.WindowShortcuts,
                     CreatedAtUtc = previous.CreatedAtUtc,
                     UpdatedAtUtc = DateTimeOffset.UtcNow

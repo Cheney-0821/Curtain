@@ -123,6 +123,9 @@
   <data name="IdleDurationHeader" xml:space="preserve">
     <value>Idle time</value>
   </data>
+  <data name="IdleSecond10" xml:space="preserve"><value>10 seconds</value></data>
+  <data name="IdleSecond30" xml:space="preserve"><value>30 seconds</value></data>
+  <data name="IdleMinute2" xml:space="preserve"><value>2 minutes</value></data>
   <data name="IdleMinute1" xml:space="preserve">
     <value>1 minute</value>
   </data>
@@ -547,4 +550,8 @@
   <data name="WindowProtectionHotkeyDuplicate" xml:space="preserve"><value>Curtain already uses this shortcut. Choose a different combination.</value></data>
   <data name="WindowProtectionHotkeyUnavailable" xml:space="preserve"><value>A shortcut can't be set for this window right now.</value></data>
   <data name="CustomizeApplication" xml:space="preserve"><value>Customize</value></data>
+  <data name="ProtectOnLaunch" xml:space="preserve"><value>Protect on launch</value></data>
+  <data name="ProtectOnLaunchHint" xml:space="preserve"><value>Protect this app’s windows when Curtain starts or a new window opens.</value></data>
+  <data name="GlobalProtectOnLaunchHint" xml:space="preserve"><value>Protect windows when Curtain or an added app starts.</value></data>
+  <data name="GlobalLaunchProtectionActive" xml:space="preserve"><value>Enabled for all apps in default window protection.</value></data>
 </root>

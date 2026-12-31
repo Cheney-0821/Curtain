@@ -105,6 +105,18 @@
                                 <TextBlock x:Name="CandidateText" Visibility="Collapsed" TextWrapping="Wrap" Opacity="0.7" />
                                 <InfoBar x:Name="ProtectionWarning" Severity="Warning" Visibility="Collapsed" IsOpen="False" Closed="OnProtectionWarningClosed" />
                                 <StackPanel x:Name="GlobalProtectionHost" Spacing="4">
+                                    <controls:SettingsCard>
+                                        <controls:SettingsCard.Header>
+                                            <TextBlock x:Name="LaunchProtectionTitle" />
+                                        </controls:SettingsCard.Header>
+                                        <controls:SettingsCard.Description>
+                                            <TextBlock x:Name="LaunchProtectionHint" TextWrapping="Wrap" Style="{StaticResource CaptionTextBlockStyle}" />
+                                        </controls:SettingsCard.Description>
+                                        <controls:SettingsCard.HeaderIcon>
+                                            <FontIcon Glyph="&#xE7E8;" FontSize="20" />
+                                        </controls:SettingsCard.HeaderIcon>
+                                        <ToggleSwitch x:Name="LaunchProtectionSwitch" MinWidth="0" Toggled="OnLaunchProtectionToggled" />
+                                    </controls:SettingsCard>
                                     <curtain:ScrollAwareSettingsExpander>
                                         <curtain:ScrollAwareSettingsExpander.Header>
                                             <TextBlock x:Name="AutoProtectionTitleText" Style="{StaticResource BodyTextBlockStyle}" TextWrapping="Wrap" />
@@ -122,10 +134,13 @@
                                                     <TextBlock x:Name="IdleMinutesLabelText" TextWrapping="Wrap" VerticalAlignment="Center" />
                                                 </controls:SettingsCard.Header>
                                                 <ComboBox x:Name="IdleMinutesCombo" HorizontalAlignment="Right" VerticalAlignment="Center" MinWidth="136" SelectedValuePath="Tag" SelectionChanged="OnAutoProtectionScopeChanged">
-                                                    <ComboBoxItem Tag="1" />
-                                                    <ComboBoxItem Tag="3" />
-                                                    <ComboBoxItem Tag="5" />
                                                     <ComboBoxItem Tag="10" />
+                                                    <ComboBoxItem Tag="30" />
+                                                    <ComboBoxItem Tag="60" />
+                                                    <ComboBoxItem Tag="120" />
+                                                    <ComboBoxItem x:Name="LegacyThreeMinutes" Tag="180" Visibility="Collapsed" />
+                                                    <ComboBoxItem Tag="300" />
+                                                    <ComboBoxItem Tag="600" />
                                                 </ComboBox>
                                                 <controls:SettingsCard.Description>
                                                     <TextBlock x:Name="IdleMinutesHintText" Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="Wrap" />

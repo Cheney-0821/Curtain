@@ -294,7 +294,7 @@ finally
 
 // B3.8: keep the old settings schema compatible and validate idle options.
 var autoDefaults = new CurtainUserSettingsStore(Path.Combine(Path.GetTempPath(), "curtain-b38-default-" + Guid.NewGuid().ToString("N"))).Load().Settings.AutoProtection;
-Check(!autoDefaults.Enabled && autoDefaults.IdleMinutes == 3 && autoDefaults.Scope == AutoProtectionScope.AddedWindows,
+Check(!autoDefaults.Enabled && autoDefaults.IdleMinutes == 2 && autoDefaults.Scope == AutoProtectionScope.AddedWindows,
     "idle protection opt-in defaults");
 var b38Directory = Path.Combine(Path.GetTempPath(), "curtain-b38-settings-" + Guid.NewGuid().ToString("N"));
 try
@@ -311,6 +311,17 @@ try
     Check(b38Store.Load().Settings.DiagnosticsEnabled && b38Store.Load().Settings.IncludeRawEtw,
         "legacy settings without diagnostic preferences use enabled defaults");
     var custom = new CurtainUserSettings { AutoProtection = new AutoProtectionSettings(true, 5, AutoProtectionScope.AllDisplays) };
+    foreach (int seconds in new[] { 10, 30, 60, 120, 180, 300, 600 })
+    {
+        var timing = custom.AutoProtection with { IdleMinutes = seconds / 60d };
+        b38Store.Save(custom with { AutoProtection = timing });
+        var restored = b38Store.Load().Settings.AutoProtection;
+        var cooldown = new IdleProtectionRearm();
+        cooldown.Resume(0);
+        Check(restored == timing && TimeSpan.FromMinutes(restored.IdleMinutes) == TimeSpan.FromSeconds(seconds)
+            && !cooldown.AllowsActivation(seconds * 1000 - 1, restored.IdleMinutes)
+            && cooldown.AllowsActivation(seconds * 1000, restored.IdleMinutes), $"idle threshold {seconds}s");
+    }
     b38Store.Save(custom);
     Check(b38Store.Load().Settings.AutoProtection == custom.AutoProtection, "idle protection preferences roundtrip");
     Check(b38Store.Load().Settings.ManualScreenTarget.Includes(false, null),

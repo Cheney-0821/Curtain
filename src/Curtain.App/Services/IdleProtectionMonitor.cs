@@ -50,7 +50,7 @@ internal sealed class IdleProtectionMonitor : IDisposable
                 _lastLoggedSettings = settings;
                 CurtainDiagnostics.Write("idle.settings", stage: "idle-monitor",
                     reasonCode: settings.Enabled ? "Enabled" : "Disabled",
-                    errorCode: settings.IdleMinutes);
+                    metricName: "IdleThresholdSeconds", metricValue: settings.IdleMinutes * 60);
             }
             if (!settings.Enabled) return;
             bool reached = _rearm.AllowsActivation(Environment.TickCount64, settings.IdleMinutes) &&

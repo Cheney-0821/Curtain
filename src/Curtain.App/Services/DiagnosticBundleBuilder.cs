@@ -86,10 +86,11 @@ internal sealed class DiagnosticBundleBuilder
                     JsonSerializer.Serialize(BuildEnvironmentSnapshot(), JsonOptions), ref included);
                 AddTextEntry(archive, manifestEntries, "system/displays.json",
                     JsonSerializer.Serialize(WindowsDisplaySnapshotCollector.Collect(), JsonOptions), ref included);
+                var settingsLoad = new CurtainUserSettingsStore(CurtainDiagnostics.DataDirectory).Load();
                 AddTextEntry(archive, manifestEntries, "system/settings-status.json",
-                    JsonSerializer.Serialize(BuildSettingsStatus(), JsonOptions), ref included);
+                    JsonSerializer.Serialize(BuildSettingsStatus(settingsLoad), JsonOptions), ref included);
                 AddTextEntry(archive, manifestEntries, "system/protected-rules-status.json",
-                    JsonSerializer.Serialize(BuildProtectedRulesStatus(), JsonOptions), ref included);
+                    JsonSerializer.Serialize(BuildProtectedRulesStatus(settingsLoad.Settings), JsonOptions), ref included);
                 AddTextEntry(archive, manifestEntries, "system/startup-status.json",
                     JsonSerializer.Serialize(StartupRegistration.GetDiagnosticStatus(), JsonOptions), ref included);
                 AddTextEntry(archive, manifestEntries, "system/runtime-status.json",
@@ -629,15 +630,19 @@ internal sealed class DiagnosticBundleBuilder
         }
     }
 
-    private static object BuildSettingsStatus()
+    private static object BuildSettingsStatus(CurtainUserSettingsLoad load)
     {
         string path = Path.Combine(CurtainDiagnostics.DataDirectory, "settings.json");
-        CurtainUserSettingsLoad load = new CurtainUserSettingsStore(CurtainDiagnostics.DataDirectory).Load();
         string validation = !File.Exists(path) ? "NotPresent" : load.RecoveredFromInvalidFile ? "Invalid" : "Valid";
-        return new { file = BuildFileStatus(path), validation, windowProtection = BuildWindowProtectionStatus(load.Settings.WindowProtection) };
+        return new
+        {
+            file = BuildFileStatus(path), validation, load.Settings.ProtectOnLaunch,
+            idleThresholdSeconds = load.Settings.AutoProtection.IdleMinutes * 60,
+            windowProtection = BuildWindowProtectionStatus(load.Settings.WindowProtection)
+        };
     }
 
-    private static object BuildProtectedRulesStatus()
+    private static object BuildProtectedRulesStatus(CurtainUserSettings settings)
     {
         string path = Path.Combine(CurtainDiagnostics.DataDirectory, "protected-apps.json");
         ProtectedAppRulesLoadResult load = new ProtectedAppRuleStore(CurtainDiagnostics.DataDirectory).Load();
@@ -651,6 +656,8 @@ internal sealed class DiagnosticBundleBuilder
             followsGlobal = rule.CustomProtection is null,
             customProtection = rule.CustomProtection is { } custom ? BuildWindowProtectionStatus(custom) : null,
             keepEmojiPanelClear = rule.KeepEmojiPanelClear == true,
+            protectOnLaunch = rule.ProtectOnLaunch == true,
+            effectiveProtectOnLaunch = settings.ShouldProtectOnLaunch(rule),
             windowShortcutCount = rule.WindowShortcuts?.Count ?? 0
         }).ToArray();
         return new { file = BuildFileStatus(path), backup = BuildFileStatus(path + ".bak"), validation, ruleCount, protection };

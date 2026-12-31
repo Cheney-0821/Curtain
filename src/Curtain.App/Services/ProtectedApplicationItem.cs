@@ -19,7 +19,7 @@ public sealed class ProtectedApplicationItem : INotifyPropertyChanged
     internal Guid? RuleId => _rule?.RuleId;
     internal ProtectedAppRule? Rule => _rule;
     public bool HasWindows => Members.Length != 0;
-    public bool CanCustomize => HasWindows || _rule?.KeepEmojiPanelClear is not null;
+    public bool CanCustomize => HasWindows || _rule is not null;
     public ImageSource? Icon { get; private set; }
     public Visibility FallbackIconVisibility => Icon is null ? Visibility.Visible : Visibility.Collapsed;
     public WindowProtectionSettings ProtectionOptions => HasWindows ? Members[0].ProtectionOptions

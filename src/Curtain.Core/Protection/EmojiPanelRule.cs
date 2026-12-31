@@ -6,10 +6,16 @@ public enum EmojiPanelKind { None, WeChat, WeCom }
 
 public static class EmojiPanelRule
 {
+    private static bool IsWeChat(string process) =>
+        process.Equals("Weixin", StringComparison.OrdinalIgnoreCase) ||
+        process.Equals("WeChat", StringComparison.OrdinalIgnoreCase);
+
+    public static bool SupportsProcess(string process) =>
+        IsWeChat(process) || process.Equals("WXWork", StringComparison.OrdinalIgnoreCase);
+
     public static EmojiPanelKind IdentifyTarget(string process, string windowClass)
     {
-        if ((process.Equals("Weixin", StringComparison.OrdinalIgnoreCase) ||
-             process.Equals("WeChat", StringComparison.OrdinalIgnoreCase)) &&
+        if (IsWeChat(process) &&
             windowClass.StartsWith("Qt", StringComparison.Ordinal) &&
             windowClass.EndsWith("QWindowIcon", StringComparison.Ordinal))
             return EmojiPanelKind.WeChat;

@@ -200,6 +200,7 @@ Check((string?)safePicker.Attribute("windowClass") == "Chrome_WidgetWin_1" &&
     "ETW export preserves picker metadata with the same identity allowlist");
 File.WriteAllText(Path.Combine(data, "settings.json"), """
     {"SchemaVersion":1,"WindowProtection":{"HoverReveal":2,"HoverRadius":144},
+     "ProtectOnLaunch":true,"AutoProtection":{"IdleMinutes":0.5},
      "Hotkey":{"Enabled":true,"Modifiers":6,"VirtualKey":117}}
     """);
 File.WriteAllText(Path.Combine(data, "protected-apps.json"), """
@@ -245,6 +246,10 @@ using (var zip = System.IO.Compression.ZipFile.OpenRead(Field(bundle, "ArchivePa
     Check(defaults.GetProperty("hoverReveal").GetString() == "Pointer" && defaults.GetProperty("hoverRadiusDip").GetInt32() == 144,
         "diagnostic bundle includes global hover mode and radius");
     var rule = rules.RootElement.GetProperty("protection").EnumerateArray().Single();
+    Check(settings.RootElement.GetProperty("protectOnLaunch").GetBoolean() &&
+        settings.RootElement.GetProperty("idleThresholdSeconds").GetInt32() == 30 &&
+        !rule.GetProperty("protectOnLaunch").GetBoolean() && rule.GetProperty("effectiveProtectOnLaunch").GetBoolean(),
+        "bundle distinguishes global, saved and effective launch protection and reports idle seconds");
     Check(rule.GetProperty("ruleId").GetString() == "88d728da4dec4b0ebbf4b69afd394140" && !rule.GetProperty("followsGlobal").GetBoolean() &&
         rule.GetProperty("customProtection").GetProperty("hoverReveal").GetString() == "Window" &&
         rule.GetProperty("keepEmojiPanelClear").GetBoolean() && rule.GetProperty("windowShortcutCount").GetInt32() == 1,

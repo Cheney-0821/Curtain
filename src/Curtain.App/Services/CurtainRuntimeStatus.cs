@@ -4,7 +4,7 @@ internal sealed record CurtainRuntimeStatusSnapshot(
     string SettingsLoadState,
     string StartupRegistrationState,
     bool AutoProtectionEnabled,
-    int IdleThresholdMinutes,
+    double IdleThresholdMinutes,
     string AutoProtectionScope,
     bool AutoProtectionActive,
     double IdleDurationSeconds,
@@ -23,7 +23,7 @@ internal static class CurtainRuntimeStatus
     private static string _settingsLoadState = "Unknown";
     private static string _startupRegistrationState = "Unknown";
     private static bool _autoProtectionEnabled;
-    private static int _idleThresholdMinutes;
+    private static double _idleThresholdMinutes;
     private static string _autoProtectionScope = "Unknown";
     private static bool _autoProtectionActive;
     private static double _idleDurationSeconds;
@@ -47,7 +47,7 @@ internal static class CurtainRuntimeStatus
 
     internal static void SetSettingsLoadState(string value) { lock (Gate) _settingsLoadState = value; }
     internal static void SetStartupRegistrationState(string value) { lock (Gate) _startupRegistrationState = value; }
-    internal static void SetAutoProtection(bool enabled, int minutes, string scope, bool active,
+    internal static void SetAutoProtection(bool enabled, double minutes, string scope, bool active,
         double idleSeconds = 0)
     {
         lock (Gate)
